@@ -12,11 +12,11 @@ MANIFEST = tomllib.loads((APP_DIR / "manifest.toml").read_text())
 
 def test_board_version_matches_the_stint_cli_version():
     cargo = tomllib.loads((REPO / "Cargo.toml").read_text())
-    assert MANIFEST["app"]["version"] == cargo["package"]["version"] == model.EXPECTED_STINT
+    assert MANIFEST["plugin"]["version"] == cargo["package"]["version"] == model.EXPECTED_STINT
 
 
 def test_minimum_plexi_version_is_declared():
-    assert MANIFEST["requires"]["plexi_min"] == "0.4.4", "first Plexi with 1175 and 1180"
+    assert MANIFEST["requires"]["plexi_min"] == "0.6.8", "first Plexi with the schema 2 plugin manifest used here"
 
 
 def test_read_and_mutation_authority_are_separate_operations():

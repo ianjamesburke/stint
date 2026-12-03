@@ -14,6 +14,7 @@ from plexi_sdk.events import (
     PaneHidden,
     PaneShown,
     KeyEvent,
+    Resize,
     TimerFired,
     UiAction,
     UiValueChange,
@@ -40,7 +41,7 @@ def _effects(new_state, requests):
 def init(size, args):
     log.info("Stint Board: init")
     s, requests = model.start(state.get("board"))  # a seeded board (app render --state) survives init
-    return [SetTitle("Stint Board"), SetTimer(id=model.TIMER_REFRESH, delay_ms=model.REFRESH_MS, repeat=True), *_effects(s, requests)]
+    return [SetTitle("Stint Board"), SetState({"width": size[0]}), SetTimer(id=model.TIMER_REFRESH, delay_ms=model.REFRESH_MS, repeat=True), *_effects(s, requests)]
 
 
 def _key(s, event):
@@ -78,7 +79,7 @@ def _key(s, event):
 def _action(s, handler_id):
     if handler_id.startswith("prio:"):
         return model.request_priority(s, handler_id.split(":", 1)[1])
-    if handler_id == "search-done":
+    if handler_id in ("search-done", "search-submit"):
         return model.end_search(s, clear=False)
     if handler_id == "search-clear":
         return model.end_search(s, clear=True)
@@ -86,6 +87,11 @@ def _action(s, handler_id):
         return model.retry(s)
     if handler_id == "refresh":
         return model.refresh(s)
+    if handler_id.startswith("col:"):
+        _, col, idx = handler_id.split(":")
+        items = model.grouped(s).get(col, [])
+        if idx.isdigit() and int(idx) < len(items):
+            return model.select(s, items[int(idx)]["id"])
     if handler_id.startswith("pick:"):
         task_id = handler_id.split(":", 1)[1]
         if any(t["id"] == task_id for t in model.visible_tasks(s)):
@@ -96,14 +102,14 @@ def _action(s, handler_id):
 def update(event):
     s = _board()
     result = None
+    if isinstance(event, Resize):
+        return [SetState({"width": event.width})]
     if isinstance(event, KeyEvent) and event.pressed:
         result = _key(s, event)
     elif isinstance(event, UiAction):
         result = _action(s, event.handler_id)
     elif isinstance(event, UiValueChange) and event.handler_id == "search":
         result = model.set_query(s, event.value)
-    elif isinstance(event, UiValueChange) and event.handler_id == "search-submit":
-        result = model.end_search(model.set_query(s, event.value)[0], clear=False)
     elif isinstance(event, TimerFired) and event.id == model.TIMER_REFRESH:
         result = model.on_tick(s)
     elif isinstance(event, FocusGained):
@@ -126,4 +132,4 @@ def update(event):
 
 
 def view():
-    return app_ui.build_view(_board())
+    return app_ui.build_view(_board(), state.get("width", app_ui.WIDE))

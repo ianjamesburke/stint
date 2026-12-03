@@ -1,7 +1,7 @@
 {
  "board": {
   "phase": "ready",
-  "cli_version": "0.4.1",
+  "cli_version": "0.4.2",
   "message": "",
   "tasks": [
    {

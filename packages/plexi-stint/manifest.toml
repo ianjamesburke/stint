@@ -1,24 +1,27 @@
-schema_version = 1
+schema_version = 2
 
-[app]
+[plugin]
 id = "plexi-stint"
-type = "app"
 name = "Stint Board"
-entry = "main.py"
 # Matched to the Stint CLI release (Cargo.toml). Checked by tests/test_release_pins.py.
-version = "0.4.1"
+version = "0.4.2"
 description = "Priority board for Stint tasks, driven through approved typed CLI operations"
-watch = false
 
-[app.capabilities]
+[plugin.capabilities]
 capabilities = ["cli.operations", "timer"]
 
 # First Plexi release with approved typed CLI operations (stint 1175) and pane focus and
 # visibility events (stint 1180).
 [requires]
-plexi_min = "0.4.4"
+plexi_min = "0.6.8"
 
-[launch]
+[runtime]
+kind = "python"
+entry = "main.py"
+
+[[contributes.views]]
+id = "plexi-stint.board"
+default = true
 
 # Every operation runs the installed `stint` CLI, pinned and approved by the
 # person in Plexi. The board never reads or writes .stint files itself.

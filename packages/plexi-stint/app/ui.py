@@ -98,7 +98,8 @@ def _search(s):
     """The field exists only while searching; a kept query shows as one muted line."""
     if s["searching"]:
         return [TextInput("search", value=s["query"], on_change="search", on_submit="search-submit",
-                          placeholder="Filter by id, title or area", autofocus=True)]
+                          placeholder="Filter by id, title or area", autofocus=True,
+                          on_cancel="search-cancel")]
     line = model.query_line(s)
     return [Text(line, tone="muted")] if line else []
 
@@ -188,4 +189,4 @@ def build_view(s):
         body = [Text("Connecting to stint...", tone="muted"), Text(model.APPROVAL_HINT, tone="muted")]
         return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
     body = [*_banners(s), *_filters(s), *_search(s), _list(s), *_footer(s)]
-    return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s))
+    return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s), on_find="find")

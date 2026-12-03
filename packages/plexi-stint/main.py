@@ -1,9 +1,11 @@
-"""Stint Board: priority board over approved typed stint CLI operations.
+"""Stint Board: an outline of Stint tasks over approved typed stint CLI operations.
 
 All task data and every change goes through the four declared operations in
 manifest.toml. State transitions live in app/model.py; this file only maps SDK
 events to the model and model requests to effects.
 """
+
+import time
 
 from plexi_sdk import log, state
 from plexi_sdk.effects import CancelTimer, CliOperation, SetState, SetTimer, SetTitle
@@ -14,7 +16,6 @@ from plexi_sdk.events import (
     PaneHidden,
     PaneShown,
     KeyEvent,
-    Resize,
     TimerFired,
     UiAction,
     UiValueChange,
@@ -30,8 +31,9 @@ def _board():
     return state.get("board") or model.new_state()
 
 
-def _effects(new_state, requests):
-    out: list = [SetState({"board": new_state})]
+def _effects(new_state, requests, *, tick=True):
+    # The clock only feeds elapsed time; it is read here so the model stays pure.
+    out: list = [SetState({"board": model.set_clock(new_state, time.time()) if tick else new_state})]
     for r in requests:
         log.info(f"Stint Board: request {r['request_id']} {r['operation_id']}")
         out.append(CliOperation(request_id=r["request_id"], operation_id=r["operation_id"], values=r["values"]))
@@ -40,8 +42,10 @@ def _effects(new_state, requests):
 
 def init(size, args):
     log.info("Stint Board: init")
-    s, requests = model.start(state.get("board"))  # a seeded board (app render --state) survives init
-    return [SetTitle("Stint Board"), SetState({"width": size[0]}), SetTimer(id=model.TIMER_REFRESH, delay_ms=model.REFRESH_MS, repeat=True), *_effects(s, requests)]
+    # A seeded board (view render --state) survives init, clock included; events move the clock.
+    s, requests = model.start(state.get("board"))
+    return [SetTitle("Stint Board"), SetTimer(id=model.TIMER_REFRESH, delay_ms=model.REFRESH_MS, repeat=True),
+            *_effects(s, requests, tick=False)]
 
 
 def _key(s, event):
@@ -54,14 +58,6 @@ def _key(s, event):
     key = event.key
     if key in KEY_PRIORITY:
         return model.request_priority(s, KEY_PRIORITY[key])
-    if key in ("j", "down"):
-        return model.move(s, 0, 1)
-    if key in ("k", "up"):
-        return model.move(s, 0, -1)
-    if key in ("h", "left"):
-        return model.move(s, -1, 0)
-    if key in ("l", "right"):
-        return model.move(s, 1, 0)
     if key == "/":
         return model.start_search(s)
     if key == "escape":
@@ -87,29 +83,25 @@ def _action(s, handler_id):
         return model.retry(s)
     if handler_id == "refresh":
         return model.refresh(s)
-    if handler_id.startswith("col:"):
-        _, col, idx = handler_id.split(":")
-        items = model.grouped(s).get(col, [])
-        if idx.isdigit() and int(idx) < len(items):
-            return model.select(s, items[int(idx)]["id"])
-    if handler_id.startswith("pick:"):
-        task_id = handler_id.split(":", 1)[1]
-        if any(t["id"] == task_id for t in model.visible_tasks(s)):
-            return model.select(s, task_id)
+    if handler_id.startswith("filter:"):
+        name = handler_id.split(":", 1)[1]
+        if name in model.FILTERS:
+            log.info(f"Stint Board: toggle filter {name}")
+            return model.toggle_filter(s, name)
     return None
 
 
 def update(event):
     s = _board()
     result = None
-    if isinstance(event, Resize):
-        return [SetState({"width": event.width})]
     if isinstance(event, KeyEvent) and event.pressed:
         result = _key(s, event)
     elif isinstance(event, UiAction):
         result = _action(s, event.handler_id)
     elif isinstance(event, UiValueChange) and event.handler_id == "search":
         result = model.set_query(s, event.value)
+    elif isinstance(event, UiValueChange) and event.handler_id == "select":
+        result = model.select(s, event.value)
     elif isinstance(event, TimerFired) and event.id == model.TIMER_REFRESH:
         result = model.on_tick(s)
     elif isinstance(event, FocusGained):
@@ -132,4 +124,4 @@ def update(event):
 
 
 def view():
-    return app_ui.build_view(_board(), state.get("width", app_ui.WIDE))
+    return app_ui.build_view(_board())

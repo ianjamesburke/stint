@@ -1,8 +1,8 @@
 # plexi-stint Agent Contract
 
-Separately built Plexi board for Stint (stint 0020). Not part of the `stint`
+Separately built Plexi board for Stint (stint 0020; outline layout stint 0023). Not part of the `stint`
 crate (`Cargo.toml` excludes `packages`) and not bundled with Plexi. Scaffolded
-by `plexi app init`; authoring guide is `sdk/python/AUTHORING.md` in the Plexi repo.
+by `plexi plugin init`; authoring guide is `sdk/python/AUTHORING.md` in the Plexi repo.
 
 ## Rules
 
@@ -14,6 +14,9 @@ by `plexi app init`; authoring guide is `sdk/python/AUTHORING.md` in the Plexi r
 - Priority changes are the guarded compare-and-set from stint 0021:
   `--priority=<new> --expect-priority=<shown|unset>`. Conflict data arrives as
   structured stdout on `nonzero_exit`; never parse stderr text.
+- The host owns movement, folding, selection and where the detail region sits.
+  The board never reads the pane width, binds Left, Right, `h` or `l`, or parses
+  markdown; it builds one `ViewRoot` from current SDK names only.
 - State rules live in `app/model.py` (pure, no SDK). `main.py` only maps events.
   Add behavior test-first in `tests/test_model.py`.
 
@@ -30,5 +33,5 @@ by `plexi app init`; authoring guide is `sdk/python/AUTHORING.md` in the Plexi r
 
 - From the stint repo root: `just plexi=plexi-pr-<N> plexi-test`, `plexi-package`.
 - Plexi-free subset: `python -m pytest packages/plexi-stint/tests --ignore=packages/plexi-stint/tests/test_app.py`.
-- Render: `plexi-pr-<N> app render packages/plexi-stint --png --output <path>`.
+- Render: `plexi-pr-<N> view render packages/plexi-stint --png --output <path>`.
   Never start or stop a Plexi host from here.

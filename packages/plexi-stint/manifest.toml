@@ -5,13 +5,19 @@ id = "plexi-stint"
 name = "Stint Board"
 # Matched to the Stint CLI release (Cargo.toml). Checked by tests/test_release_pins.py.
 version = "0.4.3"
-description = "Priority board for Stint tasks, driven through approved typed CLI operations"
+description = "Outline of Stint tasks nested by dependency, driven through approved typed CLI operations"
 
 [plugin.capabilities]
 capabilities = ["cli.operations", "timer"]
 
 # First Plexi release with approved typed CLI operations (stint 1175) and pane focus and
 # visibility events (stint 1180).
+# RELEASE BLOCKER (stint 0023): the outline board also needs the host primitives from
+# Plexi PR 3503 (WIT 0.9.0: list row status and badges, nested keyed lists with groups,
+# Markdown, the ViewRoot detail region, selected buttons). No Plexi release carries them
+# yet, so plexi_min stays at a floor the PR build (which reports 0.6.8) accepts. Raise it
+# to the first release with PR 3503, and the pin in tests/test_release_pins.py with it,
+# before this board ships.
 [requires]
 plexi_min = "0.6.8"
 

@@ -16,6 +16,7 @@ def test_board_version_matches_the_stint_cli_version():
 
 
 def test_minimum_plexi_version_is_declared():
+    # RELEASE BLOCKER (stint 0023): raise to the first Plexi release carrying PR 3503 (see manifest.toml).
     assert MANIFEST["requires"]["plexi_min"] == "0.6.8", "first Plexi with the schema 2 plugin manifest used here"
 
 

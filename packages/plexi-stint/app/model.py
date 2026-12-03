@@ -311,7 +311,9 @@ def _enqueue_refresh(s):
 
 
 def start(s=None):
-    s = new_state() if s is None else copy.deepcopy(s)
+    """Begin at the version check. A given board (a seeded fixture or the pane's
+    saved state) keeps its values; keys it lacks take their starting value."""
+    s = {**new_state(), **copy.deepcopy(s or {})}
     _enqueue(s, OP_VERSION, {}, "version")
     return _done(s)
 

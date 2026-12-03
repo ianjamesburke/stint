@@ -1,8 +1,9 @@
 # Stint board for Plexi
 
-An optional priority board that runs inside Plexi. It is a separate package,
-not part of the `stint` crate and not bundled with Plexi. It shows tasks in
-priority columns, searches, shows detail, and changes priority. It runs only
+An optional task board that runs inside Plexi. It is a separate package,
+not part of the `stint` crate and not bundled with Plexi. It shows tasks as an
+outline nested by dependency, filters them, shows the full task, and changes
+priority. It runs only
 the `stint` CLI, through operations Plexi asks you to approve. It never reads
 `.stint` files itself.
 
@@ -33,14 +34,16 @@ screen with this guidance.
    just plexi-package          # writes target/plexi/plexi-stint-<version>.plexipkg
    ```
 
-3. Install it and review the trust sheet:
+3. Install it. Plexi refuses `.plexipkg` files until it opens third-party
+   installs, so install the directory the package recipe stages, then review
+   the trust sheet when Plexi first opens it:
 
    ```sh
-   plexi app install target/plexi/plexi-stint-<version>.plexipkg
+   plexi plugin install target/plexi/stage/plexi-stint
    ```
 
 4. Open a Plexi pane in a workspace that has a `.stint/` directory and run
-   `plexi app open plexi-stint` (or open "Stint Board" from the palette).
+   `plexi view open plexi-stint` (or open "Stint Board" from the palette).
 
 ## Approval
 
@@ -52,9 +55,14 @@ pins which program runs but does not confine it.
 
 ## Keys
 
-`h j k l` move, `0`-`4` set priority, `/` search, `R` refresh or retry a
-conflicted change, `E` ask for edit permission again. Clicking a row selects
-it; the priority buttons change it. A change applies only if the task still
+The list is an outline: running tasks first, then what is ready, then work
+waiting on something outside the list; a task that waits on another sits under
+it. Plexi owns movement and folding (arrows, `j k`, and `h l` or Left and Right
+to fold). `0`-`4` set priority, `/` filters by id, title or area, `R` refreshes
+or retries a conflicted change, `E` asks for edit permission again. The buttons
+on top show or hide Running, Ready, Blocked, Proposed and Backlog tasks;
+Proposed and Backlog start hidden. The priority buttons beside the task change
+it. A change applies only if the task still
 has the priority the board showed. If someone else changed it first, the board
 keeps their value and offers an explicit retry.
 

@@ -60,29 +60,54 @@ def test_startup_requests_only_declared_operations_with_no_forbidden_fields():
     assert not any(name in sent[0] for name in FORBIDDEN)
 
 
-def test_board_shows_tasks_columns_and_detail():
+def _tree(cmds):
+    """The last component tree in a frame, as {node id: node}."""
+    tree = [c for c in cmds if c.get("type") == "component_tree"][-1]["tree"]
+    return {n["id"]: n for n in tree["nodes"]}
+
+
+def _of(nodes, kind, ids=None):
+    """Data of every node of ``kind`` under ``ids`` (default: the whole tree)."""
+    if ids is None:
+        return [n["data"] for n in nodes.values() if n["data"]["type"] == kind]
+    out = []
+    for i in ids:
+        data = nodes[i]["data"]
+        if data["type"] == kind:
+            out.append(data)
+        out += _of(nodes, kind, data.get("children", []))
+    return out
+
+
+def test_board_is_an_outline_with_filters_and_the_task_on_the_side():
     with PluginHarness(str(APP)) as h:
-        shown = json.dumps(boot(h))
-    for needle in ('"P1"', '"P2"', '"Unset"', "1 task", "Alpha thing", r"0001 \u00b7 ready \u00b7 S", "Because"):
-        assert needle in shown, needle
+        nodes = _tree(boot(h))
+    lists = _of(nodes, "select_list")
+    assert len(lists) == 1
+    assert [g["label"] for g in lists[0]["groups"]] == ["Up next"], "Proposed is off at first and absent"
+    assert [(i["key"], i["label"], i["status"]) for i in lists[0]["items"]] == [
+        ("0001", "0001 Alpha thing", "success"), ("0002", "0002 Beta thing", "success")]
+    assert [b["text"] for b in lists[0]["items"][0]["badges"]] == ["p1", "S"]
+    chips = [(b["label"], b["selected"]) for b in _of(nodes, "Button") if b["on_click"].startswith("filter:")]
+    assert chips == [("Running 0", True), ("Ready 2", True), ("Blocked 0", True), ("Proposed 1", False), ("Backlog 0", False)]
+    detail = _of(nodes, "view_root")[0]["detail"]
+    assert [m["text"] for m in _of(nodes, "markdown", detail)] == ["## Why\nBecause"]
+    assert "0001 Alpha thing" in [t["text"] for t in _of(nodes, "text", detail)]
 
 
-def test_keyboard_priority_change_sends_the_guarded_set_and_waits_for_stint():
+def test_a_filter_button_toggles_a_group_and_its_selected_state():
     with PluginHarness(str(APP)) as h:
         boot(h)
-        h.key("0")
-        sent = ops(h.run(1))
-        assert len(sent) == 1 and sent[0]["operation_id"] == "stint.set_priority"
-        assert sent[0]["values"] == {"priority": "p0", "expected": "p1", "task": "0001"}
-        assert "Moving 0001 p1 to p0" in json.dumps(h.run(1))
-        result(h, sent[0]["request_id"], model.OP_SET, data={"updated": "0001", "priority": "p0"})
-        assert "moved p1 to p0" in json.dumps(h.run(1))
+        h.ui_action("filter:proposed")
+        nodes = _tree(h.run(1))
+    assert [g["label"] for g in _of(nodes, "select_list")[0]["groups"]] == ["Up next", "Proposed"]
+    assert ("Proposed 1", True) in [(b["label"], b["selected"]) for b in _of(nodes, "Button")]
 
 
-def test_mouse_priority_button_and_row_click_use_the_same_path():
+def test_mouse_priority_button_and_host_selection_use_the_same_path():
     with PluginHarness(str(APP)) as h:
         boot(h)
-        h.ui_action("pick:0002")
+        h.text_change("select", "0002")
         sent = ops(h.run(1))
         assert sent and sent[0]["operation_id"] == "stint.show" and sent[0]["values"] == {"task": "0002"}
         result(h, sent[0]["request_id"], model.OP_SHOW, data={"id": "0002", "body": "b"})
@@ -90,14 +115,6 @@ def test_mouse_priority_button_and_row_click_use_the_same_path():
         h.ui_action("prio:p0")
         sent = ops(h.run(1))
         assert sent[0]["values"] == {"priority": "p0", "expected": "p2", "task": "0002"}
-
-
-def test_clicking_a_lane_row_selects_that_task():
-    with PluginHarness(str(APP)) as h:
-        boot(h)
-        h.ui_action("col:p2:0")
-        sent = ops(h.run(1))
-        assert sent and sent[0]["operation_id"] == "stint.show" and sent[0]["values"] == {"task": "0002"}
 
 
 def test_conflict_is_explained_and_retry_is_explicit():
@@ -116,12 +133,6 @@ def test_conflict_is_explained_and_retry_is_explicit():
         assert not any(o["operation_id"] == "stint.set_priority" for o in refresh)
 
 
-def test_detail_renders_markdown_headings_as_labels_and_columns_share_text():
-    with PluginHarness(str(APP)) as h:
-        shown = json.dumps(boot(h))
-    assert "## Why" not in shown and '"Why"' in shown
-
-
 def test_denied_mutation_keeps_the_board_browsable():
     with PluginHarness(str(APP)) as h:
         boot(h)
@@ -132,8 +143,8 @@ def test_denied_mutation_keeps_the_board_browsable():
         assert "read-only" in shown and "Alpha thing" in shown
         h.key("0")
         assert not any(o["operation_id"] == "stint.set_priority" for o in ops(h.run(1)))
-        h.key("l")
-        assert ops(h.run(1)), "navigation still reads details"
+        h.text_change("select", "0002")
+        assert ops(h.run(1)), "selection still reads details"
 
 
 def test_incompatible_version_blocks_with_install_guidance():
@@ -155,7 +166,7 @@ def test_search_filters_tasks():
         h.text_submit("search-submit")
         shown = json.dumps(h.run(1))
         assert "Beta thing" in shown and "Alpha thing" not in shown
-        assert "Filter: beta" in shown and "1 of 3 tasks" in shown
+        assert "1 of 3 tasks" in shown
         h.key("/")
         h.run(1)
         h.text_change("search", "gamma")
@@ -164,7 +175,7 @@ def test_search_filters_tasks():
         h.text_change("search", "gamma")
         h.text_submit("search-submit")
         kept = json.dumps(h.run(1))
-        assert "Filter: gamma" in kept and "Beta thing" not in kept
+        assert "Beta thing" not in kept and "No task matches these filters." in kept
         h.key("escape")
         assert "Beta thing" in json.dumps(h.run(1))
 

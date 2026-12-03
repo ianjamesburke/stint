@@ -481,7 +481,7 @@ def test_turning_backlog_and_proposed_on_only_adds_groups_at_the_bottom():
     assert model.outline(board(filters=set(model.FILTERS)).s)[:3] == model.outline(b.s), "nodes too, badges included"
 
 
-def test_backlog_and_proposed_nest_under_blockers_in_their_own_group_only():
+def test_backlog_and_proposed_rows_are_flat_and_name_every_blocker():
     tasks = [_t("1", "ready"), _t("2", "backlog", blockers=["1"]), _t("3", "backlog", blockers=["2"]),
              _t("4", "backlog", blockers=["1", "2"]), _t("5", "proposed", blockers=["3"]),
              _t("6", "proposed"), _t("7", "proposed", blockers=["6", "2"]), _t("8", "blocked", blockers=["2"])]
@@ -491,15 +491,29 @@ def test_backlog_and_proposed_nest_under_blockers_in_their_own_group_only():
     assert shape(groups) == [
         ("next", ["1"]),
         ("waiting", ["8"]),
-        ("proposed", ["5", ("6", ["7"])]),
-        ("backlog", [("2", ["3", "4"])]),
+        ("proposed", ["5", "6", "7"]),
+        ("backlog", ["2", "3", "4"]),
     ]
     by = {n["id"]: n for g in groups for n in model.walk(g["items"])}
-    assert by["2"]["parent"] is None and by["2"]["also"] == ["1"]
-    assert by["3"]["parent"] == "2" and by["4"]["parent"] == "2" and by["4"]["also"] == ["1"]
-    assert by["5"]["parent"] is None and by["5"]["also"] == ["3"], "proposed never nests under backlog"
-    assert by["7"]["parent"] == "6" and by["7"]["also"] == ["2"]
+    assert all(by[i]["parent"] is None for i in "234567")
+    assert by["2"]["also"] == ["1"] and by["3"]["also"] == ["2"] and by["4"]["also"] == ["1", "2"]
+    assert by["5"]["also"] == ["3"] and by["7"]["also"] == ["6", "2"]
     assert by["8"]["parent"] is None and by["8"]["also"] == ["2"], "committed never nests under backlog"
+
+
+@pytest.mark.parametrize("on", [set(c) for r in range(len(model.FILTERS) + 1) for c in itertools.combinations(model.FILTERS, r)],
+                         ids=lambda on: "+".join(sorted(on)) or "none")
+def test_group_header_counts_equal_the_chip_counts(on):
+    tasks = [_t("1", "active"), _t("2", "active"), _t("3", "ready"), _t("4", "blocked", blockers=["3"]),
+             _t("5", "backlog", blockers=["6"]), _t("6", "backlog", blockers=["7"]), _t("7", "backlog"),
+             _t("8", "backlog", blockers=["5", "7"]), _t("9", "proposed"), _t("10", "proposed", blockers=["9"]),
+             _t("11", "proposed", blockers=["5"])]
+    b = Board().ready(tasks)
+    b.s["filters"] = {f: f in on for f in model.FILTERS}
+    chips = model.filter_counts(b.s)
+    tops = {g["key"]: len(g["items"]) for g in model.outline(b.s)}
+    for key, name in (("running", "running"), ("proposed", "proposed"), ("backlog", "backlog")):
+        assert tops.get(key, 0) == (chips[name] if name in on else 0), key
 
 
 def test_counts_follow_the_text_filter_but_not_the_state_filters():

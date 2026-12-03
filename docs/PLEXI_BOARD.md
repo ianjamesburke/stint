@@ -64,8 +64,8 @@ refreshes or retries a conflicted change, `E` asks for edit permission again.
 The board also refreshes on its own while visible and when it regains focus. The
 buttons on top show or hide Running, Ready, Blocked, Proposed and Backlog tasks;
 Proposed and Backlog start hidden, each in its own group at the bottom, and
-never nest under running or ready work (a row names a blocker elsewhere as
-"waits on X"). When the filters hide everything, the list says which are on. The priority buttons beside the task change
+their rows are flat: they never nest, so a group header counts the same tasks as its
+button (a row names its blockers as "waits on X"). When the filters hide everything, the list says which are on. The priority buttons beside the task change
 it. A change applies only if the task still
 has the priority the board showed. If someone else changed it first, the board
 keeps their value and offers an explicit retry.

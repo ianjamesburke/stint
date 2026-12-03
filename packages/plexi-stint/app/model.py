@@ -32,6 +32,7 @@ GROUPS = [
     ("proposed", "Proposed"),
     ("backlog", "Backlog"),
 ]
+FLAT_STATES = ("proposed", "backlog")
 GROUP_OF_STATE = {"active": "running", "ready": "next", "blocked": "waiting", "proposed": "proposed", "backlog": "backlog"}
 # Each refresh is an audited, consented process launch: keep it rare.
 REFRESH_MS = 30000
@@ -201,15 +202,11 @@ def _sort_key(t):
     return _running_rank(t) if t["state"] == "active" else (0, 0.0) + _rank(t)
 
 
-def _pool(task):
-    """Who a task may nest with: committed work together, Proposed and Backlog each alone."""
-    return task["state"] if task["state"] in ("proposed", "backlog") else "committed"
-
-
 def _parents(visible):
-    """Each visible task's parent: its deepest visible blocker in its own pool (ties by id), else None.
+    """Each visible task's parent: its deepest visible committed blocker (ties by id), else None.
 
-    Backlog and Proposed never nest under committed work, so turning them on only adds groups."""
+    Backlog and Proposed rows are flat: they neither nest nor hold children, so a group's
+    top-level row count is its chip count."""
     by_id = {t["id"]: t for t in visible}
     depth, parent = {}, {}
 
@@ -218,8 +215,8 @@ def _parents(visible):
             return depth[tid]
         path.add(tid)
         best = None
-        for b in by_id[tid]["blockers"]:
-            if b not in by_id or b in path or _pool(by_id[b]) != _pool(by_id[tid]):  # not in view, another pool, or a cycle
+        for b in () if by_id[tid]["state"] in FLAT_STATES else by_id[tid]["blockers"]:
+            if b not in by_id or b in path or by_id[b]["state"] in FLAT_STATES:  # not in view, flat, or a cycle
                 continue
             d = resolve(b, path)
             if best is None or d > best[0] or (d == best[0] and b < best[1]):

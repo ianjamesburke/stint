@@ -155,8 +155,7 @@ def _detail(s):
     if facts["waits_on"]:
         out += _refs("Waits on", facts["waits_on"], len(facts["waits_on"]))
     if facts["freed"]:
-        rows = [(f["id"], f"{f['title']} \u00b7 {f['state']}" + (f" \u00b7 {f['why']}" if f["why"] else "")) for f in facts["freed"]]
-        out += _refs(f"Frees {facts['frees']}", rows, facts["frees"], FREED_SHOWN)
+        out += _refs(f"Frees {facts['frees']}", [(model.freed_line(f), None) for f in facts["freed"]], facts["frees"], FREED_SHOWN)
     busy = bool(s["edit"] and s["edit"]["state"] in ("sending", "reconciling"))
     locked = s["write_blocked"] or busy or s["phase"] != "ready"
     buttons = [Button(p, on_click=f"prio:{p}", selected=p == shown, disabled=locked) for p in model.PRIORITIES]

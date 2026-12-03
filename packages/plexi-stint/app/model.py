@@ -404,6 +404,15 @@ def _why_not_under(task_id, freed, nodes):
     return "in " + (state if state in FLAT_STATES else dict(GROUPS)[GROUP_OF_STATE[state]].lower())
 
 
+def freed_line(f):
+    """One Frees line: id, state, reason, then the title, so truncation cuts the title last."""
+    why = f["why"]
+    parts = [f["id"], why if why == "in " + f["state"] else f["state"]]
+    if why and why != "in " + f["state"]:
+        parts.append(why)
+    return " \u00b7 ".join([*parts, f["title"]])
+
+
 def detail_facts(s):
     """What the selected task waits on and what finishing it frees, from the list alone."""
     task = selected_task(s)

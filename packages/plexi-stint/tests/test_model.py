@@ -894,3 +894,11 @@ def test_empty_result_names_priority_filters_and_how_to_reset_them():
     b = board(filters=set(model.FILTERS))
     b.s["priorities"]["p0"] = True
     assert model.empty_text(b.s) == "Nothing to show with every state on, priority p0. Turn off p0 (F then 0, or C to reset)."
+
+
+def test_freed_line_puts_state_and_reason_before_the_title():
+    assert model.freed_line({"id": "0111", "title": "Board themes", "state": "backlog", "why": "hidden by filters"}) == \
+        "0111 \u00b7 backlog \u00b7 hidden by filters \u00b7 Board themes"
+    assert model.freed_line({"id": "0105", "title": "T", "state": "backlog", "why": "in backlog"}) == "0105 \u00b7 in backlog \u00b7 T"
+    assert model.freed_line({"id": "0104", "title": "T", "state": "blocked", "why": ""}) == "0104 \u00b7 blocked \u00b7 T"
+    assert model.freed_line({"id": "0108", "title": "T", "state": "blocked", "why": "under 0104"}) == "0108 \u00b7 blocked \u00b7 under 0104 \u00b7 T"

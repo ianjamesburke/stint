@@ -62,11 +62,7 @@ def _log_filters(old, new):
 
 def _key(s, event):
     if s["searching"]:
-        if event.key == "escape":
-            return model.end_search(s, clear=True)
-        if event.key == "enter":
-            return model.end_search(s, clear=False)
-        return None
+        return None  # the field owns keys; Enter and Escape arrive as search-submit and search-cancel
     key = event.key
     layered = model.layer_key(s, key)
     if layered is not None:

@@ -347,6 +347,7 @@ def test_hidden_pane_never_polls_and_return_refreshes():
 
 # ── Outline rules (stint 0023) ────────────────────────────────────────────────
 
+import copy
 import itertools
 from datetime import datetime, timezone
 
@@ -640,18 +641,202 @@ def test_empty_result_says_which_filters_are_on_and_how_to_turn_more_on():
     b = board(query="zzz")
     assert model.empty_text(b.s) == (
         'Nothing matches "zzz" with Running, Ready and Blocked on. '
-        "Turn on Proposed or Backlog (P or B), or clear the text filter."
+        "Turn on Proposed or Backlog (F then P or B), or clear the text filter."
     )
     b = board(filters={"proposed"}, query="")
     b.s["tasks"] = [t for t in b.s["tasks"] if t["state"] != "proposed"]
-    assert model.empty_text(b.s) == "Nothing to show with Proposed on. Turn on Running, Ready, Blocked or Backlog (B)."
+    assert model.empty_text(b.s) == "Nothing to show with Proposed on. Turn on Running, Ready, Blocked or Backlog (F then R, Y, W or B)."
     assert model.empty_text(board(filters=set()).s) == (
-        "Every state filter is off. Turn on Running, Ready, Blocked, Proposed or Backlog."
+        "Every state filter is off. Turn on Running, Ready, Blocked, Proposed or Backlog (F then R, Y, W, P or B)."
     )
     assert model.empty_text(board(filters=set(model.FILTERS), query="zzz").s) == (
         'Nothing matches "zzz" with every state on. Clear the text filter.'
     )
 
 
-def test_toggle_by_key_letters():
-    assert model.FILTER_KEYS == {"b": "backlog", "p": "proposed"}
+def test_layer_keys_are_distinct_and_avoid_the_host_reserved_keys():
+    assert model.LAYER_STATE_KEYS == {"r": "running", "y": "ready", "w": "blocked", "p": "proposed", "b": "backlog"}
+    reserved = set("hjkl")
+    assert not reserved & set(model.LAYER_STATE_KEYS) and not reserved & set("c")
+
+
+# ── Filter layer, priority filter, search, footer (board keyboard-first rework) ─
+
+
+def key(b, k):
+    """Feed a main-layer or filter-layer key; None means the model ignored it."""
+    out = model.layer_key(b.s, k)
+    if out is not None:
+        b.apply(out)
+    return out
+
+
+def on_states(b):
+    return {f for f, v in b.s["filters"].items() if v}
+
+
+def test_f_enters_the_layer_and_escape_enter_or_f_leave_it():
+    for leave in ("escape", "enter", "f"):
+        b = board()
+        assert b.s["layer"] == "main"
+        b.apply(model.enter_filter_layer(b.s))
+        assert b.s["layer"] == "filter"
+        key(b, leave)
+        assert b.s["layer"] == "main", leave
+
+
+def test_layer_letters_toggle_state_filters():
+    b = board()
+    b.apply(model.enter_filter_layer(b.s))
+    key(b, "p")
+    key(b, "b")
+    key(b, "y")
+    assert on_states(b) == {"running", "blocked", "proposed", "backlog"}
+    key(b, "r")
+    key(b, "w")
+    assert on_states(b) == {"proposed", "backlog"}
+    assert b.s["layer"] == "filter", "toggling does not leave the layer"
+
+
+def test_layer_digits_toggle_priority_filters_and_never_set_priority():
+    b = board()
+    n = len(b.sent)
+    b.apply(model.enter_filter_layer(b.s))
+    key(b, "1")
+    key(b, "2")
+    assert {p for p, v in b.s["priorities"].items() if v} == {"p1", "p2"}
+    key(b, "1")
+    assert {p for p, v in b.s["priorities"].items() if v} == {"p2"}
+    assert [o for o, _ in b.ops()[n:]] == [] or all(o == model.OP_SHOW for o, _ in b.ops()[n:]), "no OP_SET"
+    assert model.OP_SET not in [o for o, _ in b.ops()]
+
+
+def test_layer_c_resets_state_and_priority_filters_to_defaults_but_keeps_the_query():
+    b = board(query="task")
+    b.apply(model.enter_filter_layer(b.s))
+    key(b, "p")
+    key(b, "r")
+    key(b, "3")
+    key(b, "c")
+    assert on_states(b) == model.FILTERS_ON_AT_START and not any(b.s["priorities"].values())
+    assert b.s["query"] == "task"
+
+
+def test_layer_swallows_other_keys_including_the_host_movement_keys_it_must_not_claim():
+    b = board()
+    b.apply(model.enter_filter_layer(b.s))
+    before = b.s
+    for k in ("z", "j", "k", "h", "l", "/", "e"):
+        out = model.layer_key(b.s, k)
+        assert out is None or out[0] == before, k
+    assert b.s["layer"] == "filter"
+
+
+def test_main_layer_ignores_state_letters_so_b_and_p_no_longer_toggle():
+    b = board()
+    assert model.layer_key(b.s, "b") is None and model.layer_key(b.s, "p") is None
+    assert not hasattr(model, "FILTER_KEYS")
+
+
+def test_no_priority_selected_means_every_priority_including_unset():
+    b = board(filters=set(model.FILTERS))
+    assert {t["id"] for t in model.visible_tasks(b.s)} == {t["id"] for t in b.s["tasks"]}
+    b.s["priorities"]["p1"] = True
+    got = model.visible_tasks(b.s)
+    assert got and {t["priority"] for t in got} == {"p1"}, "unset excluded once any is selected"
+    b.s["priorities"]["p2"] = True
+    assert {t["priority"] for t in model.visible_tasks(b.s)} == {"p1", "p2"}
+
+
+def test_toggle_priority_filter_moves_a_hidden_selection_to_the_first_row():
+    b = board()
+    assert b.s["selected"] == "0101"
+    b.apply(model.toggle_priority(b.s, "p3"))
+    assert b.s["priorities"]["p3"] is True
+    assert b.s["selected"] == "0105"
+
+
+def test_unknown_priority_filter_is_refused():
+    with pytest.raises(KeyError):
+        model.toggle_priority(board().s, "p9")
+
+
+def test_priority_chip_counts_follow_text_and_state_filters_but_not_the_priority_filter():
+    b = board(filters={"ready"})
+    assert model.priority_counts(b.s) == {"p0": 0, "p1": 2, "p2": 1, "p3": 0, "p4": 0}
+    b.s["priorities"]["p2"] = True
+    assert model.priority_counts(b.s) == {"p0": 0, "p1": 2, "p2": 1, "p3": 0, "p4": 0}
+    b.s["query"] = "0106"
+    assert model.priority_counts(b.s) == {"p0": 0, "p1": 1, "p2": 0, "p3": 0, "p4": 0}
+
+
+def test_state_chip_counts_follow_the_priority_filter():
+    b = board(filters=set())
+    b.s["priorities"]["p1"] = True
+    assert model.filter_counts(b.s) == {"running": 1, "ready": 2, "blocked": 1, "proposed": 0, "backlog": 0}
+
+
+@pytest.mark.parametrize("pri", [set(c) for r in range(3) for c in itertools.combinations(model.PRIORITIES, r)],
+                         ids=lambda p: "+".join(sorted(p)) or "any")
+@pytest.mark.parametrize("on", [set(c) for r in range(len(model.FILTERS) + 1) for c in itertools.combinations(model.FILTERS, r)],
+                         ids=lambda on: "+".join(sorted(on)) or "none")
+def test_chip_counts_equal_group_headers_and_rows_under_priority_filters(on, pri):
+    b = board(filters=on)
+    b.s["priorities"] = {p: p in pri for p in model.PRIORITIES}
+    chips = model.filter_counts(b.s)
+    tops = {g["key"]: len(g["items"]) for g in model.outline(b.s)}
+    for key_, name in (("running", "running"), ("proposed", "proposed"), ("backlog", "backlog")):
+        assert tops.get(key_, 0) == (chips[name] if name in on else 0), key_
+    # A priority chip counts the rows that appear once it alone is selected.
+    chips_p = model.priority_counts(b.s)
+    for p in model.PRIORITIES:
+        solo = copy.deepcopy(b.s)
+        solo["priorities"] = {q: q == p for q in model.PRIORITIES}
+        assert len(model.outline_ids(solo)) == chips_p[p], p
+
+
+def test_search_opens_with_slash_find_and_keeps_or_clears_on_close():
+    b = board()
+    b.apply(model.start_search(b.s))
+    assert b.s["searching"]
+    b.apply(model.set_query(b.s, "beta"))
+    b.apply(model.end_search(b.s, clear=False))
+    assert not b.s["searching"] and b.s["query"] == "beta"
+    b.apply(model.start_search(b.s))
+    assert b.s["query"] == "beta", "reopening edits the kept query"
+    b.apply(model.end_search(b.s, clear=True))
+    assert not b.s["searching"] and b.s["query"] == ""
+
+
+def test_closed_search_with_a_query_shows_one_muted_line():
+    b = board(query="auth")
+    assert model.query_line(b.s) == 'Filter "auth" \u00b7 \u2318F edit \u00b7 Esc clear'
+    b.s["searching"] = True
+    assert model.query_line(b.s) == ""
+    assert model.query_line(board().s) == ""
+
+
+def test_footer_keys_per_layer():
+    b = board()
+    assert model.footer_keys(b.s) == [("j/k", "move"), ("0-4", "priority"), ("f", "filters"), ("\u2318F", "search"), ("r", "refresh")]
+    b.apply(model.enter_filter_layer(b.s))
+    assert model.footer_keys(b.s) == [("r", "running"), ("y", "ready"), ("w", "blocked"), ("p", "proposed"), ("b", "backlog"),
+                                      ("0-4", "priority"), ("c", "reset"), ("Esc", "done")]
+    b = board()
+    b.apply(model.start_search(b.s))
+    assert model.footer_keys(b.s) == [("Enter", "keep"), ("Esc", "clear")]
+
+
+def test_footer_adds_ask_again_and_escape_only_when_relevant():
+    b = board(query="x")
+    assert ("Esc", "clear") in model.footer_keys(b.s)
+    b = board()
+    b.s["write_blocked"] = True
+    assert ("e", "ask again") in model.footer_keys(b.s)
+    assert ("e", "ask again") not in model.footer_keys(board().s)
+
+
+def test_empty_result_names_priority_filters_and_how_to_reset_them():
+    b = board(filters=set(model.FILTERS))
+    b.s["priorities"]["p0"] = True
+    assert model.empty_text(b.s) == "Nothing to show with every state on, priority p0. Turn off p0 (F then 0, or C to reset)."

@@ -36,7 +36,7 @@ BLOCKED_TITLE = {
     "read_denied": "Reading tasks was not approved",
     "broken": "Cannot reach stint",
 }
-HINT = "0-4 priority · / filter · B backlog · P proposed · R refresh"
+LAYER_BANNER = "Filter keys are on: pick states and priorities below."
 
 
 def _waits(n):
@@ -76,20 +76,30 @@ def _banners(s):
         out.append(Banner(s["list_error"], tone="warning"))
     if s["write_blocked"]:
         out.append(Banner("Priority changes were not approved. Press E to ask again.", tone="neutral", title="read-only"))
+    if s["layer"] == "filter":
+        out.append(Banner(LAYER_BANNER, tone="accent", title="filters"))
     return out
 
 
 def _filters(s):
-    counts = model.filter_counts(s)
-    return Actions([
+    counts, pcounts = model.filter_counts(s), model.priority_counts(s)
+    states = Actions([
         Button(f"{model.FILTER_LABEL[f]} {counts[f]}", on_click=f"filter:{f}", selected=s["filters"][f])
         for f in model.FILTERS
     ])
+    priorities = Actions([
+        Button(f"{p} {pcounts[p]}", on_click=f"pfilter:{p}", selected=s["priorities"][p]) for p in model.PRIORITIES
+    ])
+    return [states, priorities]
 
 
 def _search(s):
-    return TextInput("search", value=s["query"], on_change="search", on_submit="search-submit",
-                     placeholder="Filter by id, title or area", autofocus=s["searching"])
+    """The field exists only while searching; a kept query shows as one muted line."""
+    if s["searching"]:
+        return [TextInput("search", value=s["query"], on_change="search", on_submit="search-submit",
+                          placeholder="Filter by id, title or area", autofocus=True)]
+    line = model.query_line(s)
+    return [Text(line, tone="muted")] if line else []
 
 
 def _list(s):
@@ -160,7 +170,7 @@ def _subtitle(s):
     if s["phase"] != "ready" or not s["loaded"]:
         return None
     n, shown = len(s["tasks"]), len(model.visible_tasks(s))
-    return f"stint {s['cli_version']} · {shown} of {n} tasks · {HINT}"
+    return f"stint {s['cli_version']} · {shown} of {n} tasks"
 
 
 def build_view(s):
@@ -171,5 +181,5 @@ def build_view(s):
     if s["phase"] == "starting":
         body = [Text("Connecting to stint...", tone="muted"), Text(model.APPROVAL_HINT, tone="muted")]
         return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
-    body = [*_banners(s), _filters(s), _search(s), _list(s)]
+    body = [*_banners(s), *_filters(s), *_search(s), _list(s)]
     return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s))

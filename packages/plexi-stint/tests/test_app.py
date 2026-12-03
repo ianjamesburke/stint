@@ -193,7 +193,7 @@ def test_search_filters_tasks():
         h.text_change("search", "gamma")
         h.text_submit("search-submit")
         kept = json.dumps(h.run(1))
-        assert "Beta thing" not in kept and "Nothing matches" in kept and "with Running, Ready and Blocked on." in kept and "Proposed or Backlog (P or B)" in kept
+        assert "Beta thing" not in kept and "Nothing matches" in kept and "with Running, Ready and Blocked on." in kept and "Proposed or Backlog (F then P or B)" in kept
         h.key("escape")
         assert "Beta thing" in json.dumps(h.run(1))
 
@@ -231,21 +231,40 @@ def _chips(cmds):
     return [(b["label"], b["selected"]) for b in _of(_tree(cmds), "Button") if b["on_click"].startswith("filter:")]
 
 
-def test_b_and_p_toggle_backlog_and_proposed_but_type_inside_the_text_filter():
+def _pchips(cmds):
+    return [(b["label"], b["selected"]) for b in _of(_tree(cmds), "Button") if b["on_click"].startswith("pfilter:")]
+
+
+def test_filter_layer_toggles_states_and_priorities_by_key_and_leaves_with_escape():
     with PluginHarness(str(APP)) as h:
         boot(h)
         h.key("p")
-        assert ("Proposed 1", True) in _chips(h.run(1))
-        h.key("p")
-        assert ("Proposed 1", False) in _chips(h.run(1))
         h.key("b")
-        assert ("Backlog 0", True) in _chips(h.run(1))
-        h.key("/")
-        h.run(1)
+        assert ("Proposed 1", False) in _chips(h.run(1)), "p and b do nothing in the main layer"
+        h.key("f")
+        assert "Filter keys are on" in json.dumps(h.run(1))
         h.key("p")
         h.key("b")
         chips = _chips(h.run(1))
-        assert ("Proposed 1", False) in chips and ("Backlog 0", True) in chips, "typing, not toggling"
+        assert ("Proposed 1", True) in chips and ("Backlog 0", True) in chips
+        h.key("1")
+        assert ("p1 1", True) in _pchips(h.run(1))
+        h.key("escape")
+        assert "Filter keys are on" not in json.dumps(h.run(1))
+        h.key("1")
+        assert ("p1 1", True) in _pchips(h.run(1)), "digits set priority again in the main layer, no filter change"
+
+
+def test_search_field_exists_only_while_searching():
+    with PluginHarness(str(APP)) as h:
+        boot(h)
+        assert not _of(_tree(h.run(1)), "TextInput")
+        h.key("/")
+        assert _of(_tree(h.run(1)), "TextInput")
+        h.text_change("search", "beta")
+        h.text_submit("search-submit")
+        shown = json.dumps(h.run(1))
+        assert not _of(_tree(h.run(1)), "TextInput") and 'Filter \\"beta\\"' in shown
 
 
 def test_no_refresh_action_and_no_accent_priority_badges():

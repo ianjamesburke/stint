@@ -48,6 +48,18 @@ def init(size, args):
             *_effects(s, requests, tick=False)]
 
 
+def _log_filters(old, new):
+    """Info trace for every layer change and filter toggle, whichever path made it."""
+    if old["layer"] != new["layer"]:
+        log.info(f"Stint Board: filter layer {'enter' if new['layer'] == 'filter' else 'leave'}")
+    for name in model.FILTERS:
+        if old["filters"][name] != new["filters"][name]:
+            log.info(f"Stint Board: state filter {name} {'on' if new['filters'][name] else 'off'}")
+    for name in model.PRIORITIES:
+        if old["priorities"][name] != new["priorities"][name]:
+            log.info(f"Stint Board: priority filter {name} {'on' if new['priorities'][name] else 'off'}")
+
+
 def _key(s, event):
     if s["searching"]:
         if event.key == "escape":
@@ -56,10 +68,12 @@ def _key(s, event):
             return model.end_search(s, clear=False)
         return None
     key = event.key
+    layered = model.layer_key(s, key)
+    if layered is not None:
+        _log_filters(s, layered[0])
+        return layered
     if key in KEY_PRIORITY:
         return model.request_priority(s, KEY_PRIORITY[key])
-    if key in model.FILTER_KEYS:
-        return model.toggle_filter(s, model.FILTER_KEYS[key])
     if key == "/":
         return model.start_search(s)
     if key == "escape":
@@ -79,8 +93,10 @@ def _action(s, handler_id):
         return model.request_priority(s, handler_id.split(":", 1)[1])
     if handler_id in ("search-done", "search-submit"):
         return model.end_search(s, clear=False)
-    if handler_id == "search-clear":
+    if handler_id in ("search-clear", "search-cancel"):
         return model.end_search(s, clear=True)
+    if handler_id == "find":
+        return model.start_search(s)
     if handler_id == "retry":
         return model.retry(s)
     if handler_id == "refresh":
@@ -88,8 +104,15 @@ def _action(s, handler_id):
     if handler_id.startswith("filter:"):
         name = handler_id.split(":", 1)[1]
         if name in model.FILTERS:
-            log.info(f"Stint Board: toggle filter {name}")
-            return model.toggle_filter(s, name)
+            out = model.toggle_filter(s, name)
+            _log_filters(s, out[0])
+            return out
+    if handler_id.startswith("pfilter:"):
+        name = handler_id.split(":", 1)[1]
+        if name in model.PRIORITIES:
+            out = model.toggle_priority(s, name)
+            _log_filters(s, out[0])
+            return out
     return None
 
 

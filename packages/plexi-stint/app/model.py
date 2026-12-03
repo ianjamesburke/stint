@@ -20,8 +20,10 @@ PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
 FILTERS = ["running", "ready", "blocked", "proposed", "backlog"]
 FILTER_STATE = {"running": "active", "ready": "ready", "blocked": "blocked", "proposed": "proposed", "backlog": "backlog"}
 FILTER_LABEL = {"running": "Running", "ready": "Ready", "blocked": "Blocked", "proposed": "Proposed", "backlog": "Backlog"}
-# Keyboard toggles for the two filters that start off (outside the text filter).
-FILTER_KEYS = {"b": "backlog", "p": "proposed"}
+# Keys of the filter layer (entered with f). Never h/j/k/l: the host owns those on keyed lists.
+LAYER_STATE_KEYS = {"r": "running", "y": "ready", "w": "blocked", "p": "proposed", "b": "backlog"}
+LAYER_LEAVE_KEYS = ("escape", "enter", "f")
+LAYER_RESET_KEY = "c"
 FILTERS_ON_AT_START = {"running", "ready", "blocked"}
 
 # Outline groups, in order, as (key, label). A root task's group follows its state.
@@ -68,6 +70,8 @@ def new_state():
         "selected": "",
         "query": "",
         "filters": {f: f in FILTERS_ON_AT_START for f in FILTERS},
+        "priorities": {p: False for p in PRIORITIES},  # none on = every priority, unset included
+        "layer": "main",  # main | filter
         "clock": 0.0,  # epoch seconds, set by main.py; elapsed time reads only this
         "searching": False,
         "write_blocked": False,
@@ -92,19 +96,38 @@ def matches(task, query):
     return any(q in v.lower() for v in (task["id"], task["title"], *task.get("area", [])))
 
 
+def selected_priorities(s):
+    return [p for p in PRIORITIES if s["priorities"][p]]
+
+
+def _priority_ok(s, task):
+    chosen = selected_priorities(s)
+    return not chosen or task.get("priority") in chosen
+
+
 def visible_tasks(s):
     on = {FILTER_STATE[f] for f, enabled in s["filters"].items() if enabled}
-    return [t for t in s["tasks"] if t["state"] in on and matches(t, s["query"])]
+    return [t for t in s["tasks"] if t["state"] in on and matches(t, s["query"]) and _priority_ok(s, t)]
 
 
 def filter_counts(s):
-    """Tasks per state filter under the text filter, whether or not the filter is on."""
+    """Tasks per state filter under the text and priority filters, whether or not the state filter is on."""
     counts = {f: 0 for f in FILTERS}
     by_state = {v: k for k, v in FILTER_STATE.items()}
     for t in s["tasks"]:
         f = by_state.get(t["state"])
-        if f and matches(t, s["query"]):
+        if f and matches(t, s["query"]) and _priority_ok(s, t):
             counts[f] += 1
+    return counts
+
+
+def priority_counts(s):
+    """Tasks per priority chip under the text and state filters, whether or not the chip is on."""
+    on = {FILTER_STATE[f] for f, enabled in s["filters"].items() if enabled}
+    counts = {p: 0 for p in PRIORITIES}
+    for t in s["tasks"]:
+        if t.get("priority") in counts and t["state"] in on and matches(t, s["query"]):
+            counts[t["priority"]] += 1
     return counts
 
 
@@ -116,17 +139,49 @@ def empty_text(s):
     """One plain line for a filtered-out list: what is on, and how to turn more on."""
     on = [f for f in FILTERS if s["filters"][f]]
     off = [f for f in FILTERS if not s["filters"][f]]
+    lkey = {f: k.upper() for k, f in LAYER_STATE_KEYS.items()}
     if not on:
-        return f"Every state filter is off. Turn on {_join([FILTER_LABEL[f] for f in off], 'or')}."
+        keys = _join([lkey[f] for f in off], "or")
+        return f"Every state filter is off. Turn on {_join([FILTER_LABEL[f] for f in off], 'or')} (F then {keys})."
     state = "every state on" if not off else _join([FILTER_LABEL[f] for f in on], "and") + " on"
+    chosen = selected_priorities(s)
     query = s["query"].strip()
-    head = f'Nothing matches "{query}" with {state}.' if query else f"Nothing to show with {state}."
-    if not off:
-        return f"{head} Clear the text filter."
-    keys = [k.upper() for k, f in FILTER_KEYS.items() if f in off]
-    keys.sort(key=lambda k: FILTERS.index(FILTER_KEYS[k.lower()]))
-    turn = f"Turn on {_join([FILTER_LABEL[f] for f in off], 'or')}" + (f" ({_join(keys, 'or')})" if keys else "")
-    return f"{head} {turn}, or clear the text filter." if query else f"{head} {turn}."
+    head = f'Nothing matches "{query}" with {state}' if query else f"Nothing to show with {state}"
+    head += (f", priority {_join(chosen, 'or')}." if chosen else ".")
+    parts = []
+    if off:
+        parts.append(f"turn on {_join([FILTER_LABEL[f] for f in off], 'or')} (F then {_join([lkey[f] for f in off], 'or')})")
+    if chosen:
+        parts.append(f"turn off {_join(chosen, 'or')} (F then {_join([p[1] for p in chosen], 'or')}, or C to reset)")
+    if query:
+        parts.append("clear the text filter")
+    if not parts:
+        return head
+    text = ", or ".join(parts)
+    return f"{head} {text[0].upper()}{text[1:]}."
+
+
+def query_line(s):
+    """The one muted line shown while a kept query filters the list and the field is closed."""
+    q = s["query"].strip()
+    return f'Filter "{q}" \u00b7 \u2318F edit \u00b7 Esc clear' if q and not s["searching"] else ""
+
+
+def footer_keys(s):
+    """(key, label) pairs for the host-drawn footer, by what the keyboard does right now."""
+    if s["phase"] != "ready":
+        return []
+    if s["searching"]:
+        return [("Enter", "keep"), ("Esc", "clear")]
+    if s["layer"] == "filter":
+        return [(k, FILTER_LABEL[f].lower()) for k, f in LAYER_STATE_KEYS.items()] + [
+            ("0-4", "priority"), (LAYER_RESET_KEY, "reset"), ("Esc", "done")]
+    keys = [("j/k", "move"), ("0-4", "priority"), ("f", "filters"), ("\u2318F", "search"), ("r", "refresh")]
+    if s["write_blocked"]:
+        keys.append(("e", "ask again"))
+    if s["notice"] or s["query"].strip():
+        keys.append(("Esc", "clear"))
+    return keys
 
 
 def set_clock(s, now):
@@ -141,6 +196,49 @@ def toggle_filter(s, name):
     s = copy.deepcopy(s)
     s["filters"][name] = not s["filters"][name]
     return _keep_selection_visible(s)
+
+
+def toggle_priority(s, name):
+    if name not in PRIORITIES:
+        raise KeyError(f"unknown priority filter {name!r}; expected one of {PRIORITIES}")
+    s = copy.deepcopy(s)
+    s["priorities"][name] = not s["priorities"][name]
+    return _keep_selection_visible(s)
+
+
+def reset_filters(s):
+    """State and priority chips back to their defaults; the text query stays."""
+    s = copy.deepcopy(s)
+    s["filters"] = {f: f in FILTERS_ON_AT_START for f in FILTERS}
+    s["priorities"] = {p: False for p in PRIORITIES}
+    return _keep_selection_visible(s)
+
+
+def enter_filter_layer(s):
+    s = copy.deepcopy(s)
+    s["layer"] = "filter"
+    return s, []
+
+
+def leave_filter_layer(s):
+    s = copy.deepcopy(s)
+    s["layer"] = "main"
+    return s, []
+
+
+def layer_key(s, key):
+    """Keys owned by the filter layer. None: not a layer key (main layer, any other key)."""
+    if s["layer"] == "main":
+        return enter_filter_layer(s) if key == "f" else None
+    if key in LAYER_LEAVE_KEYS:
+        return leave_filter_layer(s)
+    if key in LAYER_STATE_KEYS:
+        return toggle_filter(s, LAYER_STATE_KEYS[key])
+    if key in "01234" and len(key) == 1:
+        return toggle_priority(s, f"p{key}")
+    if key == LAYER_RESET_KEY:
+        return reset_filters(s)
+    return s, []  # modal: nothing else leaks to the main layer
 
 
 def elapsed(started_at, now):

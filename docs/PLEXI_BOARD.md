@@ -67,18 +67,40 @@ press Try again.
 
 The list is an outline: running tasks first, then what is ready, then work
 waiting on something outside the list; a task that waits on another sits under
-it. Plexi owns movement and folding (arrows, `j k`, and `h l` or Left and Right
-to fold). `0`-`4` set priority, `/` filters by id, title or area, `B` and `P`
-show or hide Backlog and Proposed (they type inside the text filter), `R`
-refreshes or retries a conflicted change, `E` asks for edit permission again.
-The board also refreshes on its own while visible and when it regains focus. The
-buttons on top show or hide Running, Ready, Blocked, Proposed and Backlog tasks;
-Proposed and Backlog start hidden, each in its own group at the bottom, and
-their rows are flat: they never nest, so a group header counts the same tasks as its
-button (a row names its blockers as "waits on X"). When the filters hide everything, the list says which are on. The priority buttons beside the task change
-it. A change applies only if the task still
-has the priority the board showed. If someone else changed it first, the board
-keeps their value and offers an explicit retry.
+it. The mouse is optional: every operation has a key, and a footer lists the
+keys that work right now.
+
+| Key | Does |
+|---|---|
+| `j` `k`, arrows | Move (Plexi owns movement) |
+| `h` `l`, Left Right | Fold and unfold (Plexi owns folding) |
+| `0`-`4` | Set the selected task's priority |
+| `f` | Enter the filter layer |
+| `Cmd+F`, `/` | Search by id, title or area |
+| `r` | Refresh, or retry a failed or conflicted change |
+| `e` | Ask for edit permission again (shown only when edits were refused) |
+| `Esc` | Clear the notice and a kept search |
+
+The filter layer (`f`) is modal and shows a "filters" banner. In it, `r` `y`
+`w` `p` `b` toggle Running, Ready, Blocked, Proposed and Backlog; `0`-`4`
+toggle the priority filters (they filter here, they do not set priority); `c`
+resets the filters to their defaults; `Esc`, `Enter` or `f` leave. Proposed and
+Backlog start hidden. No priority selected shows every priority, unset
+included; any selected shows only those. The chips on top (states, then p0-p4)
+show the counts and can be clicked too.
+
+Search exists only while you search: the field opens focused, `Enter` keeps the
+query and closes the field, `Esc` clears and closes. A kept query shows as one
+line above the list; `Cmd+F` edits it, `Esc` clears it. While the field is open
+keys type, so `j` and `k` move again once it closes.
+
+Proposed and Backlog rows are flat: they never nest, so a group header counts
+the same tasks as its chip (a row names its blockers as "waits on X"). When the
+filters hide everything, the list says which are on and which keys turn more
+on. The board also refreshes on its own while visible and when it regains
+focus. The priority buttons beside the task also change its priority. A change
+applies only if the task still has the priority the board showed. If someone
+else changed it first, the board keeps their value and offers an explicit retry.
 
 ## Plexi too old
 

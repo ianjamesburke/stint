@@ -1,6 +1,10 @@
 # Changelog
 
 Newest releases appear first.
+## [0.4.2] - 2026-12-03
+
+### Changes
+- feat: cap status Ready Next and Blocked lists at 5
 ## [0.4.1] - 2026-11-07
 
 ### Changes

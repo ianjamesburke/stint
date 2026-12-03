@@ -91,6 +91,23 @@ def test_missing_cli_and_denied_read_are_distinct_phases():
     assert b.s["inflight"]["op"] == model.OP_VERSION, "try again restarts at the version check"
 
 
+def test_experiment_off_is_its_own_phase_and_names_the_fix():
+    b = Board()
+    b.reply(ok=False, code="disabled", error="cli_operations is an experiment. Turn it on with: plexi experiments enable cli_operations")
+    assert b.s["phase"] == "experiment_off", "an experiment that is off is not a refused approval"
+    assert "not approved" not in b.s["message"]
+    assert "experiments enable cli_operations" in b.s["message"] and "restart" in b.s["message"]
+    b.apply(model.refresh(b.s))
+    assert b.s["phase"] == "starting" and b.s["inflight"]["op"] == model.OP_VERSION
+
+
+def test_denied_read_says_how_to_be_asked_again():
+    b = Board()
+    b.reply(ok=False, code="denied", error="no")
+    assert b.s["phase"] == "read_denied"
+    assert "Try again" in b.s["message"] and "Cmd+I" in b.s["message"]
+
+
 def test_priority_request_is_guarded_by_the_displayed_priority():
     b = Board().ready()
     b.apply(model.request_priority(b.s, "p0"))

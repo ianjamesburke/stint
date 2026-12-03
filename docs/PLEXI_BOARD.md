@@ -45,13 +45,23 @@ screen with this guidance.
 4. Open a Plexi pane in a workspace that has a `.stint/` directory and run
    `plexi view open plexi-stint` (or open "Stint Board" from the palette).
 
+   The first open does not show the board. Plexi refuses it with
+   `was not loaded: ... has not been allowed` and files a request instead.
+   Press Cmd+I in the Plexi window, allow the plugin, then open the board again.
+
 ## Approval
 
 The first time the board needs something, Plexi asks you in the Attention
-queue. Reading (version, list, show) and changing priority are approved
+queue (Cmd+I; the bell at the top right of the window shows a count). The board
+cannot see that a request is waiting, so it keeps saying "Connecting to stint..."
+or "Loading tasks..." until you answer. Reading (version, list, show) and changing priority are approved
 separately. Deny the change and the board stays a read-only browser. The
 approval states that `stint` runs with your full account authority: Plexi
 pins which program runs but does not confine it.
+
+If the board says "Plexi CLI operations are turned off", the experiment in
+Requirements is off for the Plexi you opened it in: enable it, restart Plexi and
+press Try again.
 
 ## Keys
 

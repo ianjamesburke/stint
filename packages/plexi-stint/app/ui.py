@@ -9,6 +9,7 @@ from plexi_sdk.ui import (
     Badge,
     Banner,
     Button,
+    Column,
     HStack,
     ListBadge,
     ListGroup,
@@ -31,6 +32,7 @@ STATE_LABEL = {"active": "running", "ready": "ready", "blocked": "blocked", "pro
 BLOCKED_TITLE = {
     "incompatible": "Incompatible stint version",
     "no_cli": "stint not found",
+    "experiment_off": "Plexi CLI operations are turned off",
     "read_denied": "Reading tasks was not approved",
     "broken": "Cannot reach stint",
 }
@@ -92,7 +94,7 @@ def _search(s):
 
 def _list(s):
     if not s["loaded"]:
-        return Text("Loading tasks...", tone="muted")
+        return Column([Text("Loading tasks...", tone="muted"), Text(model.APPROVAL_HINT, tone="muted")])
     if not s["tasks"]:
         return Text("No open tasks: stint list returned nothing in this workspace.", tone="muted")
     groups = model.outline(s)
@@ -167,6 +169,7 @@ def build_view(s):
                 Actions([Button("Try again", on_click="refresh", style="primary")])]
         return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
     if s["phase"] == "starting":
-        return ViewRoot([Text("Connecting to stint...", tone="muted")], key=VIEW_KEY, title="Stint Board")
+        body = [Text("Connecting to stint...", tone="muted"), Text(model.APPROVAL_HINT, tone="muted")]
+        return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
     body = [*_banners(s), _filters(s), _search(s), _list(s)]
     return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s))

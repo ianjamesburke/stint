@@ -44,6 +44,8 @@ OP_SHOW = "stint.show"
 OP_SET = "stint.set_priority"
 
 INSTALL_HELP = "Install the matching CLI and board: see the Stint README, section 'Plexi board'."
+# Plexi parks a request until the person approves it and does not tell the plugin, so every waiting screen says where to look.
+APPROVAL_HINT = "If this stays, Plexi is waiting for you to approve a stint command: press Cmd+I."
 
 # Pre-launch refusals that mean the person said no or the grant is missing.
 WRITE_BLOCKING = {"denied", "capability_missing", "disabled"}
@@ -55,7 +57,7 @@ _VERSION = re.compile(r"(\d+\.\d+\.\d+)")
 
 def new_state():
     return {
-        "phase": "starting",  # starting | ready | incompatible | no_cli | read_denied | broken
+        "phase": "starting",  # starting | ready | incompatible | no_cli | experiment_off | read_denied | broken
         "cli_version": "",
         "message": "",
         "tasks": [],
@@ -348,7 +350,7 @@ def start(s=None):
 
 def refresh(s):
     s = copy.deepcopy(s)
-    if s["phase"] in ("read_denied", "broken", "no_cli"):
+    if s["phase"] in ("read_denied", "experiment_off", "broken", "no_cli"):
         s["phase"], s["message"] = "starting", ""
         _enqueue(s, OP_VERSION, {}, "version")
     else:
@@ -513,8 +515,14 @@ def on_result(s, request_id, ok, data=None, error_code=None, error=None):
 def _read_failed(s, code, error):
     if code == "executable_missing":
         s["phase"], s["message"] = "no_cli", f"stint was not found. {INSTALL_HELP}"
-    elif code in ("denied", "capability_missing", "disabled"):
-        s["phase"], s["message"] = "read_denied", "Reading tasks was not approved, so the board has nothing to show."
+    elif code == "disabled":
+        s["phase"], s["message"] = "experiment_off", (
+            "Typed CLI operations are an experiment in Plexi and it is off. "
+            "Run `plexi experiments enable cli_operations`, restart Plexi, then press Try again.")
+    elif code in ("denied", "capability_missing"):
+        s["phase"], s["message"] = "read_denied", (
+            "Reading tasks was not approved, so the board has nothing to show. "
+            "Try again asks once more: approve it in Plexi (Cmd+I).")
     elif code == "executable_mismatch":
         s["phase"], s["message"] = "incompatible", f"The stint executable changed since it was approved. {INSTALL_HELP}"
     else:

@@ -133,6 +133,24 @@ def test_conflict_is_explained_and_retry_is_explicit():
         assert not any(o["operation_id"] == "stint.set_priority" for o in refresh)
 
 
+def test_waiting_screens_say_an_approval_may_be_waiting():
+    with PluginHarness(str(APP)) as h:
+        first = ops(h.run(1))
+        assert "Cmd+I" in json.dumps(h.run(1)), "the connecting screen names where the approval is"
+        result(h, first[0]["request_id"], model.OP_VERSION, data=f"stint {model.EXPECTED_STINT}\n")
+        assert [o["operation_id"] for o in ops(h.run(1))] == [model.OP_LIST]
+        assert "Cmd+I" in json.dumps(h.run(1)), "the loading screen names it too"
+
+
+def test_experiment_off_screen_gives_the_command_not_a_refusal():
+    with PluginHarness(str(APP)) as h:
+        first = ops(h.run(1))
+        result(h, first[0]["request_id"], model.OP_VERSION, ok=False, error_code="disabled",
+               error="cli_operations is an experiment.")
+        shown = json.dumps(h.run(1))
+    assert "experiments enable cli_operations" in shown and "not approved" not in shown
+
+
 def test_denied_mutation_keeps_the_board_browsable():
     with PluginHarness(str(APP)) as h:
         boot(h)

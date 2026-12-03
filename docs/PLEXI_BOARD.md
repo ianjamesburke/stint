@@ -58,10 +58,14 @@ pins which program runs but does not confine it.
 The list is an outline: running tasks first, then what is ready, then work
 waiting on something outside the list; a task that waits on another sits under
 it. Plexi owns movement and folding (arrows, `j k`, and `h l` or Left and Right
-to fold). `0`-`4` set priority, `/` filters by id, title or area, `R` refreshes
-or retries a conflicted change, `E` asks for edit permission again. The buttons
-on top show or hide Running, Ready, Blocked, Proposed and Backlog tasks;
-Proposed and Backlog start hidden. The priority buttons beside the task change
+to fold). `0`-`4` set priority, `/` filters by id, title or area, `B` and `P`
+show or hide Backlog and Proposed (they type inside the text filter), `R`
+refreshes or retries a conflicted change, `E` asks for edit permission again.
+The board also refreshes on its own while visible and when it regains focus. The
+buttons on top show or hide Running, Ready, Blocked, Proposed and Backlog tasks;
+Proposed and Backlog start hidden, each in its own group at the bottom, and
+never nest under running or ready work (a row names a blocker elsewhere as
+"waits on X"). When the filters hide everything, the list says which are on. The priority buttons beside the task change
 it. A change applies only if the task still
 has the priority the board showed. If someone else changed it first, the board
 keeps their value and offers an explicit retry.

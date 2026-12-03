@@ -5,7 +5,6 @@ The host places the detail region and owns folding, movement and selection.
 """
 
 from plexi_sdk.ui import (
-    Action,
     Actions,
     Badge,
     Banner,
@@ -26,17 +25,16 @@ from app import model
 VIEW_KEY = "stint-board"
 LIST_KEY = "tasks"
 TONES = {"info": "accent", "success": "success", "warning": "warning", "error": "danger"}
-PRIORITY_TONE = {"p0": "danger", "p1": "warning", "p2": "accent", "p3": "neutral", "p4": "neutral"}
+PRIORITY_TONE = {"p0": "danger", "p1": "warning", "p2": "neutral", "p3": "neutral", "p4": "neutral"}
 STATE_TONE = {"active": "accent", "ready": "success", "blocked": "danger", "proposed": "warning", "backlog": "neutral"}
 STATE_LABEL = {"active": "running", "ready": "ready", "blocked": "blocked", "proposed": "proposed", "backlog": "backlog"}
-FILTER_LABEL = {"running": "Running", "ready": "Ready", "blocked": "Blocked", "proposed": "Proposed", "backlog": "Backlog"}
 BLOCKED_TITLE = {
     "incompatible": "Incompatible stint version",
     "no_cli": "stint not found",
     "read_denied": "Reading tasks was not approved",
     "broken": "Cannot reach stint",
 }
-HINT = "0-4 priority · / filter · R refresh"
+HINT = "0-4 priority · / filter · B backlog · P proposed · R refresh"
 
 
 def _waits(n):
@@ -82,7 +80,7 @@ def _banners(s):
 def _filters(s):
     counts = model.filter_counts(s)
     return Actions([
-        Button(f"{FILTER_LABEL[f]} {counts[f]}", on_click=f"filter:{f}", selected=s["filters"][f])
+        Button(f"{model.FILTER_LABEL[f]} {counts[f]}", on_click=f"filter:{f}", selected=s["filters"][f])
         for f in model.FILTERS
     ])
 
@@ -99,7 +97,7 @@ def _list(s):
         return Text("No open tasks: stint list returned nothing in this workspace.", tone="muted")
     groups = model.outline(s)
     if not groups:
-        return Text("No task matches these filters.", tone="muted")
+        return Text(model.empty_text(s), tone="muted")
     return SelectList(
         groups=[ListGroup(g["key"], g["label"], items=[_item(n) for n in g["items"]]) for g in groups],
         key=LIST_KEY,
@@ -164,14 +162,11 @@ def _subtitle(s):
 
 
 def build_view(s):
-    actions = [Action("refresh", "Refresh")]
     if s["phase"] in BLOCKED_TITLE:
         body = [Text(BLOCKED_TITLE[s["phase"]], bold=True), Text(s["message"], tone="muted"),
                 Actions([Button("Try again", on_click="refresh", style="primary")])]
-        return ViewRoot(body, key=VIEW_KEY, title="Stint Board", actions=actions)
+        return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
     if s["phase"] == "starting":
-        return ViewRoot([Text("Connecting to stint...", tone="muted")], key=VIEW_KEY, title="Stint Board",
-                        actions=actions)
+        return ViewRoot([Text("Connecting to stint...", tone="muted")], key=VIEW_KEY, title="Stint Board")
     body = [*_banners(s), _filters(s), _search(s), _list(s)]
-    return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s),
-                    actions=actions)
+    return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s))

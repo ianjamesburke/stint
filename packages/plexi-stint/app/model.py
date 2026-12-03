@@ -19,6 +19,9 @@ PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
 # State filters, in button order, with the stint list state each one shows.
 FILTERS = ["running", "ready", "blocked", "proposed", "backlog"]
 FILTER_STATE = {"running": "active", "ready": "ready", "blocked": "blocked", "proposed": "proposed", "backlog": "backlog"}
+FILTER_LABEL = {"running": "Running", "ready": "Ready", "blocked": "Blocked", "proposed": "Proposed", "backlog": "Backlog"}
+# Keyboard toggles for the two filters that start off (outside the text filter).
+FILTER_KEYS = {"b": "backlog", "p": "proposed"}
 FILTERS_ON_AT_START = {"running", "ready", "blocked"}
 
 # Outline groups, in order, as (key, label). A root task's group follows its state.
@@ -102,6 +105,27 @@ def filter_counts(s):
     return counts
 
 
+def _join(words, last):
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} " + words[-1]
+
+
+def empty_text(s):
+    """One plain line for a filtered-out list: what is on, and how to turn more on."""
+    on = [f for f in FILTERS if s["filters"][f]]
+    off = [f for f in FILTERS if not s["filters"][f]]
+    if not on:
+        return f"Every state filter is off. Turn on {_join([FILTER_LABEL[f] for f in off], 'or')}."
+    state = "every state on" if not off else _join([FILTER_LABEL[f] for f in on], "and") + " on"
+    query = s["query"].strip()
+    head = f'Nothing matches "{query}" with {state}.' if query else f"Nothing to show with {state}."
+    if not off:
+        return f"{head} Clear the text filter."
+    keys = [k.upper() for k, f in FILTER_KEYS.items() if f in off]
+    keys.sort(key=lambda k: FILTERS.index(FILTER_KEYS[k.lower()]))
+    turn = f"Turn on {_join([FILTER_LABEL[f] for f in off], 'or')}" + (f" ({_join(keys, 'or')})" if keys else "")
+    return f"{head} {turn}, or clear the text filter." if query else f"{head} {turn}."
+
+
 def set_clock(s, now):
     s = copy.deepcopy(s)
     s["clock"] = float(now)
@@ -177,8 +201,15 @@ def _sort_key(t):
     return _running_rank(t) if t["state"] == "active" else (0, 0.0) + _rank(t)
 
 
+def _pool(task):
+    """Who a task may nest with: committed work together, Proposed and Backlog each alone."""
+    return task["state"] if task["state"] in ("proposed", "backlog") else "committed"
+
+
 def _parents(visible):
-    """Each visible task's parent: its deepest visible blocker (ties by id), else None."""
+    """Each visible task's parent: its deepest visible blocker in its own pool (ties by id), else None.
+
+    Backlog and Proposed never nest under committed work, so turning them on only adds groups."""
     by_id = {t["id"]: t for t in visible}
     depth, parent = {}, {}
 
@@ -188,7 +219,7 @@ def _parents(visible):
         path.add(tid)
         best = None
         for b in by_id[tid]["blockers"]:
-            if b not in by_id or b in path:  # not in view, or a cycle back to this chain
+            if b not in by_id or b in path or _pool(by_id[b]) != _pool(by_id[tid]):  # not in view, another pool, or a cycle
                 continue
             d = resolve(b, path)
             if best is None or d > best[0] or (d == best[0] and b < best[1]):

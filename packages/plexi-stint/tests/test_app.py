@@ -175,7 +175,7 @@ def test_search_filters_tasks():
         h.text_change("search", "gamma")
         h.text_submit("search-submit")
         kept = json.dumps(h.run(1))
-        assert "Beta thing" not in kept and "No task matches these filters." in kept
+        assert "Beta thing" not in kept and "Nothing matches" in kept and "with Running, Ready and Blocked on." in kept and "Proposed or Backlog (P or B)" in kept
         h.key("escape")
         assert "Beta thing" in json.dumps(h.run(1))
 
@@ -207,3 +207,34 @@ def test_runtime_delivers_focus_and_visibility_to_the_board():
         h._send({"type": "pane_shown"})
         cmds = h.run(1)
         assert "set_timer" in json.dumps(cmds) and ops(cmds)[0]["operation_id"] == "stint.list"
+
+
+def _chips(cmds):
+    return [(b["label"], b["selected"]) for b in _of(_tree(cmds), "Button") if b["on_click"].startswith("filter:")]
+
+
+def test_b_and_p_toggle_backlog_and_proposed_but_type_inside_the_text_filter():
+    with PluginHarness(str(APP)) as h:
+        boot(h)
+        h.key("p")
+        assert ("Proposed 1", True) in _chips(h.run(1))
+        h.key("p")
+        assert ("Proposed 1", False) in _chips(h.run(1))
+        h.key("b")
+        assert ("Backlog 0", True) in _chips(h.run(1))
+        h.key("/")
+        h.run(1)
+        h.key("p")
+        h.key("b")
+        chips = _chips(h.run(1))
+        assert ("Proposed 1", False) in chips and ("Backlog 0", True) in chips, "typing, not toggling"
+
+
+def test_no_refresh_action_and_no_accent_priority_badges():
+    with PluginHarness(str(APP)) as h:
+        nodes = _tree(boot(h))
+    root = _of(nodes, "view_root")[0]
+    assert not root.get("actions"), "refresh is the r key, the timer and refocus"
+    assert "Refresh" not in json.dumps(nodes)
+    row_tones = {b["text"]: b["color"] for i in _of(nodes, "select_list")[0]["items"] for b in i["badges"] if b["text"].startswith("p")}
+    assert row_tones == {"p1": "warning", "p2": "neutral"}

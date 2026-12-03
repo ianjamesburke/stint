@@ -58,6 +58,8 @@ def _key(s, event):
     key = event.key
     if key in KEY_PRIORITY:
         return model.request_priority(s, KEY_PRIORITY[key])
+    if key in model.FILTER_KEYS:
+        return model.toggle_filter(s, model.FILTER_KEYS[key])
     if key == "/":
         return model.start_search(s)
     if key == "escape":

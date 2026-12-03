@@ -464,8 +464,42 @@ def test_proposed_and_backlog_are_off_at_first_and_absent_until_on():
     assert "proposed" not in keys and "backlog" not in keys
     b.apply(model.toggle_filter(b.s, "backlog"))
     groups = model.outline(b.s)
-    assert ("backlog", ["0112"]) in shape(groups)
-    assert model.find_node(groups, "0111")["parent"] == "0103", "a backlog task nests under its visible blocker"
+    assert ("backlog", ["0111", "0112"]) in shape(groups)
+    node = model.find_node(groups, "0111")
+    assert node["parent"] is None, "a backlog task never nests under committed work"
+    assert node["also"] == ["0103"], "it names that blocker in its badge instead"
+
+
+def test_turning_backlog_and_proposed_on_only_adds_groups_at_the_bottom():
+    b = board()
+    before = shape(model.outline(b.s))
+    for on in ({"running", "ready", "blocked", "backlog"}, {"running", "ready", "blocked", "proposed"}, set(model.FILTERS)):
+        b2 = board(filters=on)
+        after = shape(model.outline(b2.s))
+        assert after[: len(before)] == before, "Running, Up next and Waiting are untouched"
+        assert [g[0] for g in after[len(before):]] == [k for k in ("proposed", "backlog") if k in on]
+    assert model.outline(board(filters=set(model.FILTERS)).s)[:3] == model.outline(b.s), "nodes too, badges included"
+
+
+def test_backlog_and_proposed_nest_under_blockers_in_their_own_group_only():
+    tasks = [_t("1", "ready"), _t("2", "backlog", blockers=["1"]), _t("3", "backlog", blockers=["2"]),
+             _t("4", "backlog", blockers=["1", "2"]), _t("5", "proposed", blockers=["3"]),
+             _t("6", "proposed"), _t("7", "proposed", blockers=["6", "2"]), _t("8", "blocked", blockers=["2"])]
+    b = Board().ready(tasks)
+    b.s["filters"] = {f: True for f in model.FILTERS}
+    groups = model.outline(b.s)
+    assert shape(groups) == [
+        ("next", ["1"]),
+        ("waiting", ["8"]),
+        ("proposed", ["5", ("6", ["7"])]),
+        ("backlog", [("2", ["3", "4"])]),
+    ]
+    by = {n["id"]: n for g in groups for n in model.walk(g["items"])}
+    assert by["2"]["parent"] is None and by["2"]["also"] == ["1"]
+    assert by["3"]["parent"] == "2" and by["4"]["parent"] == "2" and by["4"]["also"] == ["1"]
+    assert by["5"]["parent"] is None and by["5"]["also"] == ["3"], "proposed never nests under backlog"
+    assert by["7"]["parent"] == "6" and by["7"]["also"] == ["2"]
+    assert by["8"]["parent"] is None and by["8"]["also"] == ["2"], "committed never nests under backlog"
 
 
 def test_counts_follow_the_text_filter_but_not_the_state_filters():
@@ -504,11 +538,15 @@ def test_every_filter_combination_shows_each_matching_task_once_in_a_nonempty_gr
         task = next(t for t in OUTLINE_TASKS if t["id"] == n["id"])
         if n["parent"]:
             assert n["parent"] in task["blockers"] and n["parent"] in expected
+            assert POOL[STATE_OF_INV[task["state"]]] == POOL[STATE_OF_INV[by_id[n["parent"]]["state"]]]
         else:
-            assert not set(task["blockers"]) & expected, "a task with a visible blocker is never a root"
+            same = {b for b in task["blockers"] if b in expected and POOL[STATE_OF_INV[by_id[b]["state"]]] == POOL[STATE_OF_INV[task["state"]]]}
+            assert not same, "a task with a visible blocker in its own pool is never a root"
 
 
 STATE_OF_INV = {v: k for k, v in STATE_OF.items()}
+POOL = {"running": "committed", "ready": "committed", "blocked": "committed", "proposed": "proposed", "backlog": "backlog"}
+by_id = {t["id"]: t for t in OUTLINE_TASKS}
 
 
 def test_toggling_a_filter_that_hides_the_selection_moves_it_to_the_first_row():
@@ -556,3 +594,24 @@ def test_selection_change_from_the_host_reads_only_that_task_body():
     assert b.s["detail"] is None, "the row facts show at once; the body fills when it arrives"
     b.apply(model.select(b.s, ""))
     assert b.s["selected"] == "" and b.ops()[n:] == [(model.OP_SHOW, {"task": "0105"})]
+
+
+def test_empty_result_says_which_filters_are_on_and_how_to_turn_more_on():
+    b = board(query="zzz")
+    assert model.empty_text(b.s) == (
+        'Nothing matches "zzz" with Running, Ready and Blocked on. '
+        "Turn on Proposed or Backlog (P or B), or clear the text filter."
+    )
+    b = board(filters={"proposed"}, query="")
+    b.s["tasks"] = [t for t in b.s["tasks"] if t["state"] != "proposed"]
+    assert model.empty_text(b.s) == "Nothing to show with Proposed on. Turn on Running, Ready, Blocked or Backlog (B)."
+    assert model.empty_text(board(filters=set()).s) == (
+        "Every state filter is off. Turn on Running, Ready, Blocked, Proposed or Backlog."
+    )
+    assert model.empty_text(board(filters=set(model.FILTERS), query="zzz").s) == (
+        'Nothing matches "zzz" with every state on. Clear the text filter.'
+    )
+
+
+def test_toggle_by_key_letters():
+    assert model.FILTER_KEYS == {"b": "backlog", "p": "proposed"}

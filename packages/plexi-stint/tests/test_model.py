@@ -101,6 +101,15 @@ def test_experiment_off_is_its_own_phase_and_names_the_fix():
     assert b.s["phase"] == "starting" and b.s["inflight"]["op"] == model.OP_VERSION
 
 
+def test_an_unanswered_approval_is_not_reported_as_a_broken_stint():
+    b = Board()
+    b.reply(ok=False, code="approval_timeout", error="no decision was made in time")
+    assert b.s["phase"] == "read_denied"
+    assert "Cmd+I" in b.s["message"] and "in time" in b.s["message"]
+    b.apply(model.refresh(b.s))
+    assert b.s["inflight"]["op"] == model.OP_VERSION
+
+
 def test_denied_read_says_how_to_be_asked_again():
     b = Board()
     b.reply(ok=False, code="denied", error="no")

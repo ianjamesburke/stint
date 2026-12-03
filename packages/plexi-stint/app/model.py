@@ -519,6 +519,10 @@ def _read_failed(s, code, error):
         s["phase"], s["message"] = "experiment_off", (
             "Typed CLI operations are an experiment in Plexi and it is off. "
             "Run `plexi experiments enable cli_operations`, restart Plexi, then press Try again.")
+    elif code == "approval_timeout":
+        s["phase"], s["message"] = "read_denied", (
+            "Plexi asked you to approve a stint command and the request was not answered in time. "
+            "Press Try again, then approve it in Plexi (Cmd+I).")
     elif code in ("denied", "capability_missing"):
         s["phase"], s["message"] = "read_denied", (
             "Reading tasks was not approved, so the board has nothing to show. "

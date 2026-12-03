@@ -269,6 +269,9 @@ pub fn schema_json(kind: Option<&str>) -> Result<Value, String> {
 
     let cli_schema = json!({
         "commands": [
+            {"cmd": "stint list [--json]", "description": "List tasks. JSON rows: id, title, state, blocked, blockers, estimate, priority, size, started_at, area"},
+            {"cmd": "stint list --json: started_at", "description": "RFC3339 UTC timestamp the task was claimed, or null when unclaimed"},
+            {"cmd": "stint list --json: area", "description": "List of area strings, empty when the task has no area"},
             {"cmd": "stint status [--json]", "description": "Summary of active, proposed, backlog, open gates, and blocked tasks"},
             {"cmd": "stint next [--include-backlog] [--json]", "description": "Next claimable tasks ordered by priority and age, excluding area conflicts"},
             {"cmd": "stint add <title> [--priority p0..p4] [--size s|m|l] [--why ...] [--done-when ...] [--proposed] [--json]", "description": "Create a new task or proposal"},

@@ -452,6 +452,42 @@ fn list_row_includes_size() {
     assert_eq!(rows[0].size.as_deref(), Some("l"));
 }
 
+#[test]
+fn list_json_rows_carry_started_at_and_area() {
+    let (tmp, repo) = setup();
+    write_task_file(
+        &repo,
+        "0001-running.md",
+        "---\nid: \"0001\"\ntitle: \"Running\"\nstatus: in-progress\nstarted_at: \"2026-12-03T19:51:03Z\"\narea: [cli, board]\n---\n",
+    );
+    write_task_file(&repo, "0002-idle.md", &task_content("0002", "Idle", "todo"));
+    let out = Command::new(env!("CARGO_BIN_EXE_stint"))
+        .current_dir(tmp.path())
+        .args(["list", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let row = |id: &str| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let running = row("0001");
+    assert_eq!(running["started_at"], "2026-12-03T19:51:03Z");
+    assert_eq!(running["area"], serde_json::json!(["cli", "board"]));
+    let idle = row("0002");
+    assert!(idle["started_at"].is_null());
+    assert_eq!(idle["area"], serde_json::json!([]));
+}
+
 // ---------------------------------------------------------------------------
 // cmd_set
 // ---------------------------------------------------------------------------

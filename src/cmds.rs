@@ -478,6 +478,8 @@ pub fn cmd_list(
         estimate: t.frontmatter.estimate.map(|d| d.to_string()),
         priority: t.frontmatter.priority.map(|p| p.to_string()),
         size: t.frontmatter.size.map(|s| s.to_string()),
+        started_at: t.frontmatter.started_at.clone(),
+        area: t.frontmatter.area.clone(),
     })
     .collect();
     Ok(rows)
@@ -594,6 +596,8 @@ pub struct TaskRow {
     pub estimate: Option<String>,
     pub priority: Option<String>,
     pub size: Option<String>,
+    pub started_at: Option<String>,
+    pub area: Vec<String>,
 }
 
 /// Print a full task (frontmatter table + body) to stdout.
@@ -2277,6 +2281,8 @@ pub fn print_list_json(rows: &[TaskRow]) {
                 "estimate": r.estimate,
                 "priority": r.priority,
                 "size": r.size,
+                "started_at": r.started_at,
+                "area": r.area,
             })
         })
         .collect();

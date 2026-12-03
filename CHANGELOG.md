@@ -1,6 +1,10 @@
 # Changelog
 
 Newest releases appear first.
+## [0.4.3] - 2026-12-03
+
+### Changes
+- feat(list): list --json rows carry started_at and area (stint 0022)
 ## [0.4.2] - 2026-12-03
 
 ### Changes

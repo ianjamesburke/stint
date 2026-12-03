@@ -16,14 +16,11 @@ use stint::check::{check, check_pass_criteria, validate_gate_body};
 use stint::duration::Duration;
 use stint::mutate::{
     add_actual, append_blockers, build_gate_body, build_task_body, clear_started_at,
-    minimal_frontmatter, new_task_content, next_task_id, remove_blockers,
-    restart_task, set_actual, set_completed_at, set_started_at_if_absent, set_status,
-    title_to_slug, DEFAULT_TASK_BODY,
+    minimal_frontmatter, new_task_content, next_task_id, remove_blockers, restart_task, set_actual,
+    set_completed_at, set_started_at_if_absent, set_status, title_to_slug, DEFAULT_TASK_BODY,
 };
 use stint::next::{compute_next, compute_next_with_resolution, NextOptions, NextReport, NextTask};
-use stint::schema::{
-    extract_section, set_section, BlockedByRef, Priority, Size, Task, TaskStatus,
-};
+use stint::schema::{extract_section, set_section, BlockedByRef, Priority, Size, Task, TaskStatus};
 use stint::serialize::serialize_task;
 use stint::state::{
     active_blockers, active_blockers_with_resolution, classify_with_resolution, done_ids,
@@ -64,8 +61,14 @@ pub fn cmd_init(
         let issues = fetch_open_github_issues(github_repo)?;
         repo.begin_transaction()?;
         let imported = match import_github_issues(&repo, &issues) {
-            Ok(imported) => { repo.commit_transaction()?; imported }
-            Err(error) => { repo.recover_transaction()?; return Err(error); }
+            Ok(imported) => {
+                repo.commit_transaction()?;
+                imported
+            }
+            Err(error) => {
+                repo.recover_transaction()?;
+                return Err(error);
+            }
         };
         report.imported = imported.imported;
         report.skipped = imported.skipped;
@@ -546,8 +549,6 @@ fn format_areas(areas: &[String]) -> String {
         format!("({})", areas.join(", "))
     }
 }
-
-
 
 /// Print a `cmd_list` result to stdout at 80 columns.
 pub fn print_list(rows: &[TaskRow]) {
@@ -1345,13 +1346,12 @@ pub fn cmd_check(
 }
 
 /// Print the `stint status` actionable dashboard.
+const STATUS_SECTION_LIMIT: usize = 5;
+
 pub fn cmd_status(repo: &StintRepo) -> anyhow::Result<()> {
     let tasks = repo.load_tasks()?;
     let direct_resolution = repo.resolve_direct_task_path_blockers(&tasks)?;
-    let report = compute_status_with_resolution(
-        &tasks,
-        &direct_resolution.blocker_resolution,
-    );
+    let report = compute_status_with_resolution(&tasks, &direct_resolution.blocker_resolution);
     let next_report = compute_next_with_resolution(
         &tasks,
         NextOptions {
@@ -1466,8 +1466,7 @@ pub fn cmd_status(repo: &StintRepo) -> anyhow::Result<()> {
             "{}",
             bold(&format!("Ready Next ({})", next_report.ready.len()), on)
         );
-        let max_display = 4;
-        for task in next_report.ready.iter().take(max_display) {
+        for task in next_report.ready.iter().take(STATUS_SECTION_LIMIT) {
             let bullet = if on {
                 "▶".green().to_string()
             } else {
@@ -1496,8 +1495,8 @@ pub fn cmd_status(repo: &StintRepo) -> anyhow::Result<()> {
                 areas_str
             );
         }
-        if next_report.ready.len() > max_display {
-            let remaining = next_report.ready.len() - max_display;
+        if next_report.ready.len() > STATUS_SECTION_LIMIT {
+            let remaining = next_report.ready.len() - STATUS_SECTION_LIMIT;
             println!(
                 "  {}",
                 dim(
@@ -1557,7 +1556,7 @@ pub fn cmd_status(repo: &StintRepo) -> anyhow::Result<()> {
             "{}",
             bold(&format!("Blocked ({})", report.blocked_tasks.len()), on)
         );
-        for bt in &report.blocked_tasks {
+        for bt in report.blocked_tasks.iter().take(STATUS_SECTION_LIMIT) {
             let bullet = if on {
                 "✗".red().to_string()
             } else {
@@ -1571,6 +1570,13 @@ pub fn cmd_status(repo: &StintRepo) -> anyhow::Result<()> {
                 id,
                 truncate(&bt.title, 70),
                 dim(&format!("blocked by {}", reason), on)
+            );
+        }
+        if report.blocked_tasks.len() > STATUS_SECTION_LIMIT {
+            let remaining = report.blocked_tasks.len() - STATUS_SECTION_LIMIT;
+            println!(
+                "  {}",
+                dim(&format!("... and {} more blocked", remaining), on)
             );
         }
     }
@@ -2326,10 +2332,7 @@ pub fn print_status_json(repo: &StintRepo) -> anyhow::Result<()> {
     use serde_json::json;
     let tasks = repo.load_tasks()?;
     let direct_resolution = repo.resolve_direct_task_path_blockers(&tasks)?;
-    let report = compute_status_with_resolution(
-        &tasks,
-        &direct_resolution.blocker_resolution,
-    );
+    let report = compute_status_with_resolution(&tasks, &direct_resolution.blocker_resolution);
     let next_report = compute_next_with_resolution(
         &tasks,
         NextOptions {
@@ -2419,8 +2422,6 @@ pub fn open_editor(path: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-
-
 fn truncate(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
@@ -2438,5 +2439,3 @@ fn format_blockers_inline(blockers: &[BlockedByRef]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-
-

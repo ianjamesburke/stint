@@ -4,7 +4,7 @@ schema_version = 2
 id = "plexi-stint"
 name = "Stint Board"
 # Matched to the Stint CLI release (Cargo.toml). Checked by tests/test_release_pins.py.
-version = "0.4.2"
+version = "0.4.3"
 description = "Priority board for Stint tasks, driven through approved typed CLI operations"
 
 [plugin.capabilities]

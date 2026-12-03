@@ -11,7 +11,7 @@ import json
 import re
 
 # The Stint CLI release this package is built for. Checked against Cargo.toml.
-EXPECTED_STINT = "0.4.2"
+EXPECTED_STINT = "0.4.3"
 
 PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
 COLUMNS = PRIORITIES + ["unset"]

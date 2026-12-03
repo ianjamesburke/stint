@@ -9,12 +9,27 @@ without a host.
 import copy
 import json
 import re
+from datetime import datetime
 
 # The Stint CLI release this package is built for. Checked against Cargo.toml.
 EXPECTED_STINT = "0.4.3"
 
 PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
-COLUMNS = PRIORITIES + ["unset"]
+
+# State filters, in button order, with the stint list state each one shows.
+FILTERS = ["running", "ready", "blocked", "proposed", "backlog"]
+FILTER_STATE = {"running": "active", "ready": "ready", "blocked": "blocked", "proposed": "proposed", "backlog": "backlog"}
+FILTERS_ON_AT_START = {"running", "ready", "blocked"}
+
+# Outline groups, in order, as (key, label). A root task's group follows its state.
+GROUPS = [
+    ("running", "Running"),
+    ("next", "Up next"),
+    ("waiting", "Waiting on work outside this list"),
+    ("proposed", "Proposed"),
+    ("backlog", "Backlog"),
+]
+GROUP_OF_STATE = {"active": "running", "ready": "next", "blocked": "waiting", "proposed": "proposed", "backlog": "backlog"}
 # Each refresh is an audited, consented process launch: keep it rare.
 REFRESH_MS = 30000
 TIMER_REFRESH = 1
@@ -46,6 +61,8 @@ def new_state():
         "detail_error": "",
         "selected": "",
         "query": "",
+        "filters": {f: f in FILTERS_ON_AT_START for f in FILTERS},
+        "clock": 0.0,  # epoch seconds, set by main.py; elapsed time reads only this
         "searching": False,
         "write_blocked": False,
         "edit": None,
@@ -58,22 +75,192 @@ def new_state():
     }
 
 
-def column_of(task):
+def shown_priority(task):
     return task.get("priority") or "unset"
 
 
-def visible_tasks(s):
-    q = s["query"].strip().lower()
+def matches(task, query):
+    q = query.strip().lower()
     if not q:
-        return list(s["tasks"])
-    return [t for t in s["tasks"] if q in t["id"].lower() or q in t["title"].lower()]
+        return True
+    return any(q in v.lower() for v in (task["id"], task["title"], *task.get("area", [])))
 
 
-def grouped(s):
-    cols = {c: [] for c in COLUMNS}
-    for t in visible_tasks(s):
-        cols[column_of(t)].append(t)
-    return cols
+def visible_tasks(s):
+    on = {FILTER_STATE[f] for f, enabled in s["filters"].items() if enabled}
+    return [t for t in s["tasks"] if t["state"] in on and matches(t, s["query"])]
+
+
+def filter_counts(s):
+    """Tasks per state filter under the text filter, whether or not the filter is on."""
+    counts = {f: 0 for f in FILTERS}
+    by_state = {v: k for k, v in FILTER_STATE.items()}
+    for t in s["tasks"]:
+        f = by_state.get(t["state"])
+        if f and matches(t, s["query"]):
+            counts[f] += 1
+    return counts
+
+
+def set_clock(s, now):
+    s = copy.deepcopy(s)
+    s["clock"] = float(now)
+    return s
+
+
+def toggle_filter(s, name):
+    if name not in FILTERS:
+        raise KeyError(f"unknown state filter {name!r}; expected one of {FILTERS}")
+    s = copy.deepcopy(s)
+    s["filters"][name] = not s["filters"][name]
+    return _keep_selection_visible(s)
+
+
+def elapsed(started_at, now):
+    """Short running time from an RFC 3339 start, or "" when it cannot be known."""
+    if not started_at or not now:
+        return ""
+    try:
+        start = datetime.fromisoformat(str(started_at).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return ""
+    secs = int(now - start)
+    if secs < 60:
+        return "<1m"
+    mins = secs // 60
+    if mins < 60:
+        return f"{mins}m"
+    hours = mins // 60
+    if hours < 24:
+        return f"{hours}h {mins % 60}m"
+    return f"{hours // 24}d {hours % 24}h"
+
+
+def _dependents(tasks):
+    """id -> ids of tasks that name it as a blocker."""
+    out = {t["id"]: [] for t in tasks}
+    for t in tasks:
+        for b in t["blockers"]:
+            if b in out and t["id"] not in out[b]:
+                out[b].append(t["id"])
+    return out
+
+
+def _frees(task_id, dependents):
+    """Distinct tasks that wait on ``task_id`` directly or through a chain."""
+    seen, stack = set(), list(dependents.get(task_id, []))
+    while stack:
+        d = stack.pop()
+        if d in seen or d == task_id:
+            continue
+        seen.add(d)
+        stack.extend(dependents.get(d, []))
+    return len(seen)
+
+
+def _rank(t):
+    """Order inside Up next, the other groups and every child list: priority, then id."""
+    p = t.get("priority")
+    return (PRIORITIES.index(p) if p in PRIORITIES else len(PRIORITIES), t["id"])
+
+
+def _running_rank(t):
+    """Longest running first; a task with no readable start goes last."""
+    try:
+        start = datetime.fromisoformat(str(t.get("started_at")).replace("Z", "+00:00")).timestamp()
+        return (0, start, t["id"])
+    except ValueError:
+        return (1, 0.0, t["id"])
+
+
+def _sort_key(t):
+    return _running_rank(t) if t["state"] == "active" else (0, 0.0) + _rank(t)
+
+
+def _parents(visible):
+    """Each visible task's parent: its deepest visible blocker (ties by id), else None."""
+    by_id = {t["id"]: t for t in visible}
+    depth, parent = {}, {}
+
+    def resolve(tid, path):
+        if tid in depth:
+            return depth[tid]
+        path.add(tid)
+        best = None
+        for b in by_id[tid]["blockers"]:
+            if b not in by_id or b in path:  # not in view, or a cycle back to this chain
+                continue
+            d = resolve(b, path)
+            if best is None or d > best[0] or (d == best[0] and b < best[1]):
+                best = (d, b)
+        path.discard(tid)
+        parent[tid] = best[1] if best else None
+        depth[tid] = best[0] + 1 if best else 0
+        return depth[tid]
+
+    for t in visible:
+        resolve(t["id"], set())
+    return parent
+
+
+def outline(s):
+    """Visible tasks as ordered groups of nested nodes; empty groups are left out.
+
+    A node is ``{"id", "task", "parent", "also", "frees", "elapsed", "children"}``.
+    """
+    visible = visible_tasks(s)
+    parents = _parents(visible)
+    dependents = _dependents(s["tasks"])
+    nodes = {}
+    for t in visible:
+        p = parents[t["id"]]
+        nodes[t["id"]] = {
+            "id": t["id"],
+            "task": t,
+            "parent": p,
+            "also": [b for b in t["blockers"] if b != p],
+            "frees": _frees(t["id"], dependents),
+            "elapsed": elapsed(t.get("started_at"), s["clock"]) if t["state"] == "active" else "",
+            "children": [],
+        }
+    roots = {key: [] for key, _ in GROUPS}
+    for t in sorted(visible, key=_sort_key):
+        n = nodes[t["id"]]
+        if n["parent"]:
+            nodes[n["parent"]]["children"].append(n)
+        else:
+            roots[GROUP_OF_STATE[t["state"]]].append(n)
+    return [{"key": key, "label": label, "items": roots[key]} for key, label in GROUPS if roots[key]]
+
+
+def walk(nodes):
+    """Nodes depth first, in display order."""
+    for n in nodes:
+        yield n
+        yield from walk(n["children"])
+
+
+def find_node(groups, task_id):
+    return next((n for g in groups for n in walk(g["items"]) if n["id"] == task_id), None)
+
+
+def outline_ids(s):
+    return [n["id"] for g in outline(s) for n in walk(g["items"])]
+
+
+def detail_facts(s):
+    """What the selected task waits on and what finishing it frees, from the list alone."""
+    task = selected_task(s)
+    if task is None:
+        return None
+    titles = {t["id"]: t["title"] for t in s["tasks"]}
+    dependents = _dependents(s["tasks"])
+    return {
+        "waits_on": [(b, titles.get(b)) for b in task["blockers"]],
+        "unblocks": sorted(((d, titles[d]) for d in dependents.get(task["id"], [])), key=lambda x: x[0]),
+        "frees": _frees(task["id"], dependents),
+        "elapsed": elapsed(task.get("started_at"), s["clock"]) if task["state"] == "active" else "",
+    }
 
 
 def selected_task(s):
@@ -172,8 +359,7 @@ def on_blur(s):
 
 def _keep_selection_visible(s):
     """After a filter change, never leave the detail on a task the filter hides."""
-    visible = grouped(s)
-    ids = [t["id"] for c in COLUMNS for t in visible[c]]
+    ids = outline_ids(s)
     if s["selected"] in ids:
         return s, _pump(s)
     if not ids:
@@ -209,33 +395,9 @@ def select(s, task_id):
         s["selected"] = task_id
         s["detail"], s["detail_error"] = None, ""
         s["edit"] = s["edit"] if s["edit"] and s["edit"]["task"] == task_id else None
-        if _ready(s):
+        if task_id and _ready(s):
             _enqueue(s, OP_SHOW, {"task": task_id}, "show")
     return _done(s)
-
-
-def move(s, dx, dy):
-    """Move the selection: dy within a column, dx between non-empty columns."""
-    cols = grouped(s)
-    cur = selected_task(s)
-    if cur is None:
-        first = next((t for c in COLUMNS for t in cols[c]), None)
-        return select(s, first["id"]) if first else (s, [])
-    col = column_of(cur)
-    ci = COLUMNS.index(col)
-    row = [t["id"] for t in cols[col]].index(cur["id"]) if cur["id"] in [t["id"] for t in cols[col]] else 0
-    if dy:
-        items = cols[col]
-        row = max(0, min(len(items) - 1, row + dy))
-        return select(s, items[row]["id"]) if items else (s, [])
-    step = 1 if dx > 0 else -1
-    j = ci + step
-    while 0 <= j < len(COLUMNS):
-        if cols[COLUMNS[j]]:
-            items = cols[COLUMNS[j]]
-            return select(s, items[min(row, len(items) - 1)]["id"])
-        j += step
-    return s, []
 
 
 def request_priority(s, target):
@@ -259,7 +421,7 @@ def request_priority(s, target):
         _notice(s, "warning", "Last change is unconfirmed. Refreshing before any retry.")
         _enqueue_refresh(s)
         return _done(s)
-    shown = column_of(task)
+    shown = shown_priority(task)
     if target == shown:
         _notice(s, "info", f"{task['id']} is already {shown}.")
         return _done(s)
@@ -367,17 +529,17 @@ def _on_list(s, f, ok, data, code, error):
     if s["selected"] and selected_task(s) is None:
         s["selected"], s["detail"] = "", None
     if not s["selected"]:
-        first = next((t for c in COLUMNS for t in grouped(s)[c]), None)
+        first = next(iter(outline_ids(s)), "")
         if first:
-            s["selected"] = first["id"]
-            _enqueue(s, OP_SHOW, {"task": first["id"]}, "show")
+            s["selected"] = first
+            _enqueue(s, OP_SHOW, {"task": first}, "show")
     if edit and edit["state"] in ("reconciling", "uncertain"):
         _reconcile(s, edit)
 
 
 def _reconcile(s, edit):
     task = next((t for t in s["tasks"] if t["id"] == edit["task"]), None)
-    now = column_of(task) if task else None
+    now = shown_priority(task) if task else None
     if now == edit["to"]:
         s["edit"] = None
         _notice(s, "success", f"{edit['task']} is {edit['to']} (confirmed by refresh).")
@@ -461,6 +623,8 @@ def _parse_tasks(data):
             "size": item.get("size") or "",
             "blocked": bool(item.get("blocked")),
             "blockers": [str(b) for b in item.get("blockers") or []],
+            "area": [str(a) for a in item.get("area") or []],
+            "started_at": item.get("started_at") or None,
         })
     return out
 

@@ -91,32 +91,6 @@ def test_missing_cli_and_denied_read_are_distinct_phases():
     assert b.s["inflight"]["op"] == model.OP_VERSION, "try again restarts at the version check"
 
 
-def test_grouping_search_and_selection_movement():
-    b = Board().ready()
-    cols = model.grouped(b.s)
-    assert [t["id"] for t in cols["p1"]] == ["0001"]
-    assert [t["id"] for t in cols["unset"]] == ["0003"]
-    b.apply(model.set_query(b.s, "beta"))
-    assert [t["id"] for t in model.visible_tasks(b.s)] == ["0002"]
-    assert b.s["selected"] == "0002", "a filter that hides the selection moves it to a visible task"
-    b.apply(model.set_query(b.s, "0003"))
-    assert [t["id"] for t in model.visible_tasks(b.s)] == ["0003"]
-    assert b.s["selected"] == "0003"
-    b.apply(model.set_query(b.s, "zzz"))
-    assert b.s["selected"] == "" and b.s["detail"] is None
-    b.apply(model.end_search(b.s, clear=True))
-    assert len(model.visible_tasks(b.s)) == 3
-    b.apply(model.select(b.s, "0001"))
-    b.apply(model.move(b.s, 1, 0))
-    assert b.s["selected"] == "0002", "skips to the next non-empty column"
-    b.apply(model.move(b.s, 1, 0))
-    assert b.s["selected"] == "0003"
-    b.apply(model.move(b.s, 1, 0))
-    assert b.s["selected"] == "0003", "edge is a no-op"
-    b.apply(model.move(b.s, -1, 0))
-    assert b.s["selected"] == "0002"
-
-
 def test_priority_request_is_guarded_by_the_displayed_priority():
     b = Board().ready()
     b.apply(model.request_priority(b.s, "p0"))
@@ -198,7 +172,7 @@ def test_denied_mutation_goes_read_only_but_browsing_still_works():
     n = len(b.sent)
     b.apply(model.request_priority(b.s, "p0"))
     assert len(b.sent) == n, "no request while read-only"
-    b.apply(model.move(b.s, 1, 0))
+    b.apply(model.select(b.s, "0002"))
     b.apply(model.refresh(b.s))
     assert [o for o, _ in b.ops()[n:]][-1] in (model.OP_LIST, model.OP_SHOW)
     b.apply(model.retry_write(b.s))
@@ -275,7 +249,7 @@ def test_agent_change_appears_after_refresh_and_stale_results_are_ignored():
     moved = [dict(t) for t in TASKS]
     moved[1]["priority"] = "p0"
     b.reply(data=moved)
-    assert [t["id"] for t in model.grouped(b.s)["p0"]] == ["0002"]
+    assert next(t for t in b.s["tasks"] if t["id"] == "0002")["priority"] == "p0"
     assert model.on_result(b.s, "b-999", True, [], None, None)[1] == []
 
 
@@ -343,3 +317,242 @@ def test_hidden_pane_never_polls_and_return_refreshes():
     b.drain({model.OP_LIST: dict(data=[dict(t) for t in TASKS]), model.OP_SHOW: dict(data={"body": ""})})
     b.apply(model.on_tick(b.s))
     assert b.s["inflight"] is None, "shown alone does not imply focus"
+
+
+# ── Outline rules (stint 0023) ────────────────────────────────────────────────
+
+import itertools
+from datetime import datetime, timezone
+
+import pytest
+
+
+def _t(id, state, priority=None, size="", blockers=(), started_at=None, area=(), title=None):
+    return {"id": id, "title": title or f"Task {id}", "priority": priority, "state": state, "size": size,
+            "blocked": bool(blockers), "blockers": list(blockers), "started_at": started_at, "area": list(area)}
+
+
+# A three-deep chain 0103 <- 0104 <- 0105, a task with two blockers (0108), work
+# waiting on something outside the list (0109), two running tasks started at
+# different times, and proposed and backlog tasks.
+OUTLINE_TASKS = [
+    _t("0102", "active", "p2", "s", started_at="2026-12-03T12:00:00Z"),
+    _t("0101", "active", "p1", "m", started_at="2026-12-03T10:00:00Z", area=["host/ui"]),
+    _t("0113", "ready"),
+    _t("0103", "ready", "p2", "l"),
+    _t("0107", "ready", "p1"),
+    _t("0106", "ready", "p1", "s"),
+    _t("0104", "blocked", "p2", blockers=["0103"]),
+    _t("0105", "blocked", "p3", blockers=["0104"]),
+    _t("0108", "blocked", "p2", blockers=["0106", "0104"]),
+    _t("0109", "blocked", "p1", blockers=["../plexi:1175"]),
+    _t("0110", "proposed"),
+    _t("0111", "backlog", "p4", blockers=["0103"]),
+    _t("0112", "backlog", "p4"),
+]
+NOW = datetime(2026, 12, 3, 14, 30, tzinfo=timezone.utc).timestamp()
+
+
+def board(filters=None, query=""):
+    b = Board()
+    b.drain({
+        model.OP_VERSION: dict(data=f"stint {model.EXPECTED_STINT}\n"),
+        model.OP_LIST: dict(data=[dict(t) for t in OUTLINE_TASKS]),
+        model.OP_SHOW: dict(data={"body": "body"}),
+    })
+    s = model.set_clock(b.s, NOW)
+    if filters is not None:
+        s["filters"] = {f: f in filters for f in model.FILTERS}
+    s["query"] = query
+    b.s = s
+    return b
+
+
+def shape(groups):
+    """Groups as (key, [nested ids]) for compact assertions."""
+    def node(n):
+        return (n["id"], [node(c) for c in n["children"]]) if n["children"] else n["id"]
+    return [(g["key"], [node(n) for n in g["items"]]) for g in groups]
+
+
+def test_default_outline_groups_running_first_then_up_next_then_waiting():
+    b = board()
+    assert shape(model.outline(b.s)) == [
+        ("running", ["0101", "0102"]),
+        ("next", ["0106", "0107", ("0103", [("0104", ["0108", "0105"])]), "0113"]),
+        ("waiting", ["0109"]),
+    ]
+
+
+def test_running_is_longest_running_first_and_unknown_start_goes_last():
+    tasks = [_t("1", "active", started_at=None), _t("2", "active", started_at="2026-12-03T13:00:00Z"),
+             _t("3", "active", started_at="2026-12-01T00:00:00Z")]
+    b = Board().ready(tasks)
+    assert shape(model.outline(b.s)) == [("running", ["3", "2", "1"])]
+
+
+def test_up_next_orders_by_priority_then_id_with_unset_last():
+    b = board(filters={"ready"})
+    assert shape(model.outline(b.s)) == [("next", ["0106", "0107", "0103", "0113"])]
+
+
+def test_group_labels_are_short_and_fixed():
+    b = board(filters=set(model.FILTERS))
+    assert [(g["key"], g["label"]) for g in model.outline(b.s)] == [
+        ("running", "Running"), ("next", "Up next"), ("waiting", "Waiting on work outside this list"),
+        ("proposed", "Proposed"), ("backlog", "Backlog"),
+    ]
+
+
+def test_task_with_several_blockers_sits_under_the_deepest_and_names_the_others():
+    b = board()
+    node = model.find_node(model.outline(b.s), "0108")
+    assert node["parent"] == "0104", "0104 is two deep, 0106 is a root"
+    assert node["also"] == ["0106"]
+    assert model.find_node(model.outline(b.s), "0105")["also"] == []
+
+
+def test_a_blocker_outside_the_view_is_still_named():
+    b = board(filters={"blocked"})
+    groups = model.outline(b.s)
+    assert shape(groups) == [("waiting", ["0109", ("0104", ["0108", "0105"])])], "children and groups: priority, then id"
+    assert model.find_node(groups, "0108")["also"] == ["0106"]
+
+
+def test_frees_counts_every_task_waiting_through_a_chain():
+    b = board()
+    frees = {t: model.find_node(model.outline(b.s), t)["frees"] for t in ("0103", "0104", "0105", "0106", "0101")}
+    # 0103 frees 0104, 0105, 0108 and the backlog task 0111 even while Backlog is hidden
+    assert frees == {"0103": 4, "0104": 2, "0105": 0, "0106": 1, "0101": 0}
+
+
+def test_frees_survives_a_dependency_cycle():
+    tasks = [_t("1", "blocked", blockers=["2"]), _t("2", "blocked", blockers=["1"])]
+    b = Board().ready(tasks)
+    groups = model.outline(b.s)
+    assert sorted(n["id"] for g in groups for n in model.walk(g["items"])) == ["1", "2"]
+    assert model.find_node(groups, "1")["frees"] == 1
+
+
+def test_elapsed_comes_from_started_at_and_the_injected_clock():
+    b = board()
+    groups = model.outline(b.s)
+    assert model.find_node(groups, "0101")["elapsed"] == "4h 30m"
+    assert model.find_node(groups, "0102")["elapsed"] == "2h 30m"
+    assert model.find_node(groups, "0103")["elapsed"] == "", "only running tasks show elapsed"
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (-30, "<1m"), (0, "<1m"), (59, "<1m"), (60, "1m"), (59 * 60, "59m"), (3600, "1h 0m"),
+    (26 * 3600 + 5 * 60, "1d 2h"), (9 * 86400, "9d 0h"),
+])
+def test_elapsed_format(seconds, text):
+    started = datetime.fromtimestamp(NOW - seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert model.elapsed(started, NOW) == text
+
+
+def test_elapsed_without_a_readable_start_or_clock_is_blank():
+    assert model.elapsed(None, NOW) == ""
+    assert model.elapsed("yesterday", NOW) == ""
+    assert model.elapsed("2026-12-03T10:00:00Z", 0) == ""
+
+
+def test_proposed_and_backlog_are_off_at_first_and_absent_until_on():
+    b = board()
+    assert {f for f, on in b.s["filters"].items() if on} == {"running", "ready", "blocked"}
+    keys = [g["key"] for g in model.outline(b.s)]
+    assert "proposed" not in keys and "backlog" not in keys
+    b.apply(model.toggle_filter(b.s, "backlog"))
+    groups = model.outline(b.s)
+    assert ("backlog", ["0112"]) in shape(groups)
+    assert model.find_node(groups, "0111")["parent"] == "0103", "a backlog task nests under its visible blocker"
+
+
+def test_counts_follow_the_text_filter_but_not_the_state_filters():
+    b = board(filters=set())
+    assert model.filter_counts(b.s) == {"running": 2, "ready": 4, "blocked": 4, "proposed": 1, "backlog": 2}
+    b.s["query"] = "0104"
+    assert model.filter_counts(b.s) == {"running": 0, "ready": 0, "blocked": 1, "proposed": 0, "backlog": 0}
+
+
+def test_text_filter_matches_id_title_and_area():
+    b = board(query="host/")
+    assert shape(model.outline(b.s)) == [("running", ["0101"])]
+    b.s["query"] = "TASK 0109"
+    assert shape(model.outline(b.s)) == [("waiting", ["0109"])]
+
+
+def test_empty_result_has_no_groups():
+    assert model.outline(board(filters=set()).s) == []
+    assert model.outline(board(query="zzz").s) == []
+
+
+STATE_OF = {"running": "active", "ready": "ready", "blocked": "blocked", "proposed": "proposed", "backlog": "backlog"}
+
+
+@pytest.mark.parametrize("on", [set(c) for n in range(6) for c in itertools.combinations(model.FILTERS, n)],
+                         ids=lambda on: "+".join(sorted(on)) or "none")
+@pytest.mark.parametrize("query", ["", "task 01", "host", "zzz"])
+def test_every_filter_combination_shows_each_matching_task_once_in_a_nonempty_group(on, query):
+    b = board(filters=on, query=query)
+    groups = model.outline(b.s)
+    shown = [n for g in groups for n in model.walk(g["items"])]
+    expected = {t["id"] for t in OUTLINE_TASKS if STATE_OF_INV[t["state"]] in on and model.matches(t, query)}
+    assert sorted(n["id"] for n in shown) == sorted(expected)
+    assert all(g["items"] for g in groups), "never an empty group"
+    for n in shown:
+        task = next(t for t in OUTLINE_TASKS if t["id"] == n["id"])
+        if n["parent"]:
+            assert n["parent"] in task["blockers"] and n["parent"] in expected
+        else:
+            assert not set(task["blockers"]) & expected, "a task with a visible blocker is never a root"
+
+
+STATE_OF_INV = {v: k for k, v in STATE_OF.items()}
+
+
+def test_toggling_a_filter_that_hides_the_selection_moves_it_to_the_first_row():
+    b = board()
+    b.apply(model.select(b.s, "0106"))
+    b.apply(model.toggle_filter(b.s, "ready"))
+    assert b.s["selected"] == "0101"
+    assert b.s["filters"]["ready"] is False
+    b.apply(model.toggle_filter(b.s, "running"))
+    b.apply(model.toggle_filter(b.s, "blocked"))
+    assert b.s["selected"] == "" and b.s["detail"] is None
+
+
+def test_unknown_filter_is_refused():
+    with pytest.raises(KeyError):
+        model.toggle_filter(board().s, "done")
+
+
+def test_list_rows_keep_area_and_started_at():
+    b = board()
+    t = next(t for t in b.s["tasks"] if t["id"] == "0101")
+    assert t["area"] == ["host/ui"] and t["started_at"] == "2026-12-03T10:00:00Z"
+
+
+def test_first_load_selects_the_first_row_of_the_outline():
+    assert board().s["selected"] == "0101"
+
+
+def test_detail_facts_name_blockers_and_what_finishing_frees():
+    b = board()
+    b.apply(model.select(b.s, "0104"))
+    facts = model.detail_facts(b.s)
+    assert facts["waits_on"] == [("0103", "Task 0103")]
+    assert facts["unblocks"] == [("0105", "Task 0105"), ("0108", "Task 0108")]
+    assert facts["frees"] == 2
+    b.apply(model.select(b.s, "0109"))
+    assert model.detail_facts(b.s)["waits_on"] == [("../plexi:1175", None)]
+
+
+def test_selection_change_from_the_host_reads_only_that_task_body():
+    b = board()
+    n = len(b.sent)
+    b.apply(model.select(b.s, "0105"))
+    assert b.ops()[n:] == [(model.OP_SHOW, {"task": "0105"})]
+    assert b.s["detail"] is None, "the row facts show at once; the body fills when it arrives"
+    b.apply(model.select(b.s, ""))
+    assert b.s["selected"] == "" and b.ops()[n:] == [(model.OP_SHOW, {"task": "0105"})]

@@ -88,8 +88,8 @@ def test_board_is_an_outline_with_filters_and_the_task_on_the_side():
     assert [(i["key"], i["label"], i["status"]) for i in lists[0]["items"]] == [
         ("0001", "0001 Alpha thing", "success"), ("0002", "0002 Beta thing", "success")]
     assert [b["text"] for b in lists[0]["items"][0]["badges"]] == ["p1", "S"]
-    chips = [(b["label"], b["selected"]) for b in _of(nodes, "Button") if b["on_click"].startswith("filter:")]
-    assert chips == [("Running 0", True), ("Ready 2", True), ("Blocked 0", True), ("Proposed 1", False), ("Backlog 0", False)]
+    assert not [b for b in _of(nodes, "Button") if b["on_click"].startswith(("filter:", "pfilter:"))], "chips only in the layer"
+    assert [b["label"] for b in _of(nodes, "Button") if b["on_click"] == "filters"] == ["Running, Ready, Blocked \u00b7 f filters"]
     detail = _of(nodes, "view_root")[0]["detail"]
     assert [m["text"] for m in _of(nodes, "markdown", detail)] == ["## Why\nBecause"]
     assert "0001 Alpha thing" in [t["text"] for t in _of(nodes, "text", detail)]
@@ -98,6 +98,7 @@ def test_board_is_an_outline_with_filters_and_the_task_on_the_side():
 def test_a_filter_button_toggles_a_group_and_its_selected_state():
     with PluginHarness(str(APP)) as h:
         boot(h)
+        h.ui_action("filters")
         h.ui_action("filter:proposed")
         nodes = _tree(h.run(1))
     assert [g["label"] for g in _of(nodes, "select_list")[0]["groups"]] == ["Up next", "Proposed"]
@@ -240,7 +241,7 @@ def test_filter_layer_toggles_states_and_priorities_by_key_and_leaves_with_escap
         boot(h)
         h.key("p")
         h.key("b")
-        assert ("Proposed 1", False) in _chips(h.run(1)), "p and b do nothing in the main layer"
+        assert not _chips(h.run(1)) and "Proposed" not in json.dumps(_of(_tree(h.run(1)), "select_list")), "p and b do nothing in the main layer"
         h.key("f")
         assert "Filter keys are on" in json.dumps(h.run(1))
         h.key("p")
@@ -250,9 +251,17 @@ def test_filter_layer_toggles_states_and_priorities_by_key_and_leaves_with_escap
         h.key("1")
         assert ("p1 1", True) in _pchips(h.run(1))
         h.key("escape")
+        shown = json.dumps(h.run(1))
+        assert "Filter keys are on" not in shown and "p1 \\u00b7 f filters" in shown, "closed again, summary names p1"
+
+
+def test_clicking_the_summary_opens_and_closes_the_layer():
+    with PluginHarness(str(APP)) as h:
+        boot(h)
+        h.ui_action("filters")
+        assert "Filter keys are on" in json.dumps(h.run(1))
+        h.ui_action("filters")
         assert "Filter keys are on" not in json.dumps(h.run(1))
-        h.key("1")
-        assert ("p1 1", True) in _pchips(h.run(1)), "digits set priority again in the main layer, no filter change"
 
 
 def test_search_field_exists_only_while_searching():

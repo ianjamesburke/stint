@@ -91,6 +91,10 @@ def _action(s, handler_id):
         return model.end_search(s, clear=False)
     if handler_id in ("search-clear", "search-cancel"):
         return model.end_search(s, clear=True)
+    if handler_id == "filters":
+        out = model.layer_key(s, "f") if s["layer"] == "main" else model.leave_filter_layer(s)
+        _log_filters(s, out[0])
+        return out
     if handler_id == "find":
         return model.start_search(s)
     if handler_id == "retry":

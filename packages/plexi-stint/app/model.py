@@ -93,7 +93,7 @@ def matches(task, query):
     q = query.strip().lower()
     if not q:
         return True
-    return any(q in v.lower() for v in (task["id"], task["title"], *task.get("area", [])))
+    return any(q in v.lower() for v in (task["id"], task["title"], task.get("priority") or "", *task.get("area", [])))
 
 
 def selected_priorities(s):
@@ -159,6 +159,14 @@ def empty_text(s):
         return head
     text = ", or ".join(parts)
     return f"{head} {text[0].upper()}{text[1:]}."
+
+
+def filter_summary(s):
+    """One line for the closed filters: states, priorities, and the key that opens them."""
+    on = [FILTER_LABEL[f] for f in FILTERS if s["filters"][f]]
+    states = "All states" if len(on) == len(FILTERS) else ", ".join(on) if on else "No states"
+    chosen = selected_priorities(s)
+    return " \u00b7 ".join([states, *([", ".join(chosen)] if chosen else []), "f filters"])
 
 
 def query_line(s):
@@ -271,7 +279,7 @@ def _dependents(tasks):
     return out
 
 
-def _frees(task_id, dependents):
+def _frees_set(task_id, dependents):
     """Distinct tasks that wait on ``task_id`` directly or through a chain."""
     seen, stack = set(), list(dependents.get(task_id, []))
     while stack:
@@ -280,7 +288,11 @@ def _frees(task_id, dependents):
             continue
         seen.add(d)
         stack.extend(dependents.get(d, []))
-    return len(seen)
+    return seen
+
+
+def _frees(task_id, dependents):
+    return len(_frees_set(task_id, dependents))
 
 
 def _rank(t):
@@ -376,6 +388,22 @@ def outline_ids(s):
     return [n["id"] for g in outline(s) for n in walk(g["items"])]
 
 
+def _why_not_under(task_id, freed, nodes):
+    """Why a freed task is not nested under the selected row: "" when it is."""
+    node = nodes.get(freed["id"])
+    if node is None:
+        return "hidden by filters"
+    p = node["parent"]
+    while p:
+        if p == task_id:
+            return ""
+        p = nodes[p]["parent"]
+    if node["parent"]:
+        return f"under {node['parent']}"
+    state = freed["state"]
+    return "in " + (state if state in FLAT_STATES else dict(GROUPS)[GROUP_OF_STATE[state]].lower())
+
+
 def detail_facts(s):
     """What the selected task waits on and what finishing it frees, from the list alone."""
     task = selected_task(s)
@@ -383,10 +411,16 @@ def detail_facts(s):
         return None
     titles = {t["id"]: t["title"] for t in s["tasks"]}
     dependents = _dependents(s["tasks"])
+    by_id = {t["id"]: t for t in s["tasks"]}
+    nodes = {n["id"]: n for g in outline(s) for n in walk(g["items"])}
+    freed = [{"id": i, "title": by_id[i]["title"], "state": by_id[i]["state"]}
+             for i in sorted(_frees_set(task["id"], dependents))]
+    for f in freed:
+        f["why"] = _why_not_under(task["id"], f, nodes)
     return {
         "waits_on": [(b, titles.get(b)) for b in task["blockers"]],
-        "unblocks": sorted(((d, titles[d]) for d in dependents.get(task["id"], [])), key=lambda x: x[0]),
-        "frees": _frees(task["id"], dependents),
+        "freed": freed,
+        "frees": len(freed),
         "elapsed": elapsed(task.get("started_at"), s["clock"]) if task["state"] == "active" else "",
     }
 

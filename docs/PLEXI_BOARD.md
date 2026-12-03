@@ -89,6 +89,13 @@ Backlog start hidden. No priority selected shows every priority, unset
 included; any selected shows only those. The chips on top (states, then p0-p4)
 show the counts and can be clicked too.
 
+Closed, the filters are one summary line (for example "Running, Ready, Blocked
+\u00b7 p1 \u00b7 f filters"); click it or press `f` to open the layer, which shows
+every chip with its count. The text query also matches priority, so `p1` finds
+priority p1 tasks. The task detail's "Frees" section lists every task finishing
+it frees (up to eight), each with its state and, when the task is not nested
+under that row, why: "hidden by filters", "in backlog" or "under 0207".
+
 Search exists only while you search: the field opens focused, `Enter` keeps the
 query and closes the field, `Esc` clears and closes. A kept query shows as one
 line above the list; `Cmd+F` edits it, `Esc` clears it. While the field is open

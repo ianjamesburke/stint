@@ -83,6 +83,9 @@ def _banners(s):
 
 
 def _filters(s):
+    """Closed: one summary line that opens the layer. Open: every chip, with its count."""
+    if s["layer"] != "filter":
+        return [Actions([Button(model.filter_summary(s), on_click="filters")])]
     counts, pcounts = model.filter_counts(s), model.priority_counts(s)
     states = Actions([
         Button(f"{model.FILTER_LABEL[f]} {counts[f]}", on_click=f"filter:{f}", selected=s["filters"][f])
@@ -121,11 +124,12 @@ def _list(s):
 
 
 REFS_SHOWN = 5
+FREED_SHOWN = 8
 
 
-def _refs(heading, pairs, total):
-    """A muted heading, then one elided line per task, at most REFS_SHOWN of them."""
-    lines = [Text(f"{i} {title}" if title else i, truncate=True) for i, title in pairs[:REFS_SHOWN]]
+def _refs(heading, pairs, total, shown=REFS_SHOWN):
+    """A muted heading, then one elided line per task, at most ``shown`` of them."""
+    lines = [Text(f"{i} {title}" if title else i, truncate=True) for i, title in pairs[:shown]]
     more = total - len(lines)
     if more > 0:
         lines.append(Text(f"and {more} more", tone="muted"))
@@ -150,8 +154,9 @@ def _detail(s):
         out.append(Text("Areas: " + ", ".join(task["area"]), tone="muted"))
     if facts["waits_on"]:
         out += _refs("Waits on", facts["waits_on"], len(facts["waits_on"]))
-    if facts["unblocks"]:
-        out += _refs(f"Finishing it frees {facts['frees']}", facts["unblocks"], facts["frees"])
+    if facts["freed"]:
+        rows = [(f["id"], f"{f['title']} \u00b7 {f['state']}" + (f" \u00b7 {f['why']}" if f["why"] else "")) for f in facts["freed"]]
+        out += _refs(f"Frees {facts['frees']}", rows, facts["frees"], FREED_SHOWN)
     busy = bool(s["edit"] and s["edit"]["state"] in ("sending", "reconciling"))
     locked = s["write_blocked"] or busy or s["phase"] != "ready"
     buttons = [Button(p, on_click=f"prio:{p}", selected=p == shown, disabled=locked) for p in model.PRIORITIES]

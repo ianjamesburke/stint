@@ -621,10 +621,64 @@ def test_detail_facts_name_blockers_and_what_finishing_frees():
     b.apply(model.select(b.s, "0104"))
     facts = model.detail_facts(b.s)
     assert facts["waits_on"] == [("0103", "Task 0103")]
-    assert facts["unblocks"] == [("0105", "Task 0105"), ("0108", "Task 0108")]
-    assert facts["frees"] == 2
+    assert [f["id"] for f in facts["freed"]] == ["0105", "0108"]
+    assert facts["frees"] == 2 == len(facts["freed"])
     b.apply(model.select(b.s, "0109"))
     assert model.detail_facts(b.s)["waits_on"] == [("../plexi:1175", None)]
+
+
+def freed(b, task_id):
+    b.apply(model.select(b.s, task_id))
+    return {f["id"]: f for f in model.detail_facts(b.s)["freed"]}
+
+
+def test_frees_lists_every_freed_task_with_state_and_why_it_is_not_under_the_row():
+    b = board()
+    got = freed(b, "0103")
+    assert list(got) == ["0104", "0105", "0108", "0111"], "sorted by id, transitive, the count's own set"
+    assert model.detail_facts(b.s)["frees"] == 4
+    assert got["0104"]["why"] == "" and got["0105"]["why"] == "" and got["0108"]["why"] == "", "nested under this row"
+    assert got["0111"] == {"id": "0111", "title": "Task 0111", "state": "backlog", "why": "hidden by filters"}
+    b = board(filters=set(model.FILTERS))
+    assert freed(b, "0103")["0111"]["why"] == "in backlog"
+
+
+def test_frees_says_under_another_task_when_it_nests_elsewhere():
+    # 0108 waits on 0106 and 0104; it nests under 0104 (0106 is a sibling root).
+    b = board()
+    got = freed(b, "0106")
+    assert got["0108"]["why"] == "under 0104"
+
+
+def test_frees_why_for_a_task_filtered_out_by_text_or_priority():
+    b = board(query="0104")
+    assert freed(b, "0104")["0105"]["why"] == "hidden by filters"
+    b = board()
+    b.s["priorities"]["p2"] = True
+    assert freed(b, "0103")["0105"]["why"] == "hidden by filters"
+
+
+def test_text_query_matches_priority():
+    b = board(filters=set(model.FILTERS))
+    for p in ("p1", "P4"):
+        b.s["query"] = p
+        got = model.visible_tasks(b.s)
+        assert got and all(p.lower() in (t["priority"] or "") or p.lower() in t["id"] + t["title"].lower() for t in got)
+    b.s["query"] = "p4"
+    assert {t["id"] for t in model.visible_tasks(b.s)} == {"0111", "0112"}
+
+
+def test_filter_summary_is_one_line_naming_states_priorities_and_the_key():
+    b = board()
+    assert model.filter_summary(b.s) == "Running, Ready, Blocked \u00b7 f filters"
+    b.s["priorities"]["p1"] = True
+    b.s["filters"]["ready"] = False
+    assert model.filter_summary(b.s) == "Running, Blocked \u00b7 p1 \u00b7 f filters"
+    b.s["filters"] = {f: False for f in model.FILTERS}
+    assert model.filter_summary(b.s) == "No states \u00b7 p1 \u00b7 f filters"
+    b.s["filters"] = {f: True for f in model.FILTERS}
+    b.s["priorities"] = {p: False for p in model.PRIORITIES}
+    assert model.filter_summary(b.s) == "All states \u00b7 f filters"
 
 
 def test_selection_change_from_the_host_reads_only_that_task_body():

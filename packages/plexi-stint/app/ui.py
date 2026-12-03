@@ -10,6 +10,7 @@ from plexi_sdk.ui import (
     Banner,
     Button,
     Column,
+    FooterKeys,
     HStack,
     ListBadge,
     ListGroup,
@@ -166,6 +167,11 @@ def _detail(s):
     return out
 
 
+def _footer(s):
+    keys = model.footer_keys(s)
+    return [FooterKeys(keys)] if keys else []
+
+
 def _subtitle(s):
     if s["phase"] != "ready" or not s["loaded"]:
         return None
@@ -181,5 +187,5 @@ def build_view(s):
     if s["phase"] == "starting":
         body = [Text("Connecting to stint...", tone="muted"), Text(model.APPROVAL_HINT, tone="muted")]
         return ViewRoot(body, key=VIEW_KEY, title="Stint Board")
-    body = [*_banners(s), *_filters(s), *_search(s), _list(s)]
+    body = [*_banners(s), *_filters(s), *_search(s), _list(s), *_footer(s)]
     return ViewRoot(body, key=VIEW_KEY, title="Stint Board", subtitle=_subtitle(s), detail=_detail(s))

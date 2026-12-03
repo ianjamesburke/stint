@@ -275,3 +275,16 @@ def test_no_refresh_action_and_no_accent_priority_badges():
     assert "Refresh" not in json.dumps(nodes)
     row_tones = {b["text"]: b["color"] for i in _of(nodes, "select_list")[0]["items"] for b in i["badges"] if b["text"].startswith("p")}
     assert row_tones == {"p1": "warning", "p2": "neutral"}
+
+
+def test_footer_lists_the_keys_for_the_current_layer():
+    with PluginHarness(str(APP)) as h:
+        boot(h)
+        entries = lambda: [(e["keys"][0], e["description"]) for n in _tree(h.run(1)).values()
+                           for e in (n["data"].get("entries") or []) if n["data"].get("type") == "FooterKeys"]
+        assert ("f", "filters") in entries()
+        h.key("f")
+        assert ("c", "reset") in entries()
+        h.key("escape")
+        h.key("/")
+        assert ("Enter", "keep") in entries()

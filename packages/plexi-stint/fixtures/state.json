@@ -1,0 +1,194 @@
+{
+ "board": {
+  "phase": "ready",
+  "cli_version": "0.4.3",
+  "message": "",
+  "tasks": [
+   {
+    "id": "0102",
+    "title": "Markdown block for task bodies",
+    "priority": "p2",
+    "state": "active",
+    "size": "s",
+    "blocked": false,
+    "blockers": [],
+    "started_at": "2026-12-03T12:00:00Z",
+    "area": []
+   },
+   {
+    "id": "0101",
+    "title": "Keyed list rows show a status mark and badges",
+    "priority": "p1",
+    "state": "active",
+    "size": "m",
+    "blocked": false,
+    "blockers": [],
+    "started_at": "2026-12-03T10:00:00Z",
+    "area": [
+     "host/ui"
+    ]
+   },
+   {
+    "id": "0113",
+    "title": "Tidy the guide wording",
+    "priority": null,
+    "state": "ready",
+    "size": "",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0103",
+    "title": "Release pipeline publishes the board package",
+    "priority": "p2",
+    "state": "ready",
+    "size": "l",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0107",
+    "title": "Refresh pauses while the pane is hidden",
+    "priority": "p1",
+    "state": "ready",
+    "size": "",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0106",
+    "title": "Trust sheet names the stint binary",
+    "priority": "p1",
+    "state": "ready",
+    "size": "s",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0104",
+    "title": "Sign the package in CI",
+    "priority": "p2",
+    "state": "blocked",
+    "size": "",
+    "blocked": true,
+    "blockers": [
+     "0103"
+    ],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0105",
+    "title": "Announce the board in the changelog",
+    "priority": "p3",
+    "state": "blocked",
+    "size": "",
+    "blocked": true,
+    "blockers": [
+     "0104"
+    ],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0108",
+    "title": "First-run approval walkthrough",
+    "priority": "p2",
+    "state": "blocked",
+    "size": "",
+    "blocked": true,
+    "blockers": [
+     "0106",
+     "0104"
+    ],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0109",
+    "title": "Adopt the host graph view",
+    "priority": "p1",
+    "state": "blocked",
+    "size": "",
+    "blocked": true,
+    "blockers": [
+     "../plexi:1175"
+    ],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0110",
+    "title": "Flow layout for dependency chains",
+    "priority": null,
+    "state": "proposed",
+    "size": "",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0111",
+    "title": "Board themes",
+    "priority": "p4",
+    "state": "backlog",
+    "size": "",
+    "blocked": true,
+    "blockers": [
+     "0103"
+    ],
+    "started_at": null,
+    "area": []
+   },
+   {
+    "id": "0112",
+    "title": "Matrix layout",
+    "priority": "p4",
+    "state": "backlog",
+    "size": "",
+    "blocked": false,
+    "blockers": [],
+    "started_at": null,
+    "area": []
+   }
+  ],
+  "loaded": true,
+  "list_error": "",
+  "detail": {
+   "id": "0101",
+   "area": [
+    "host/ui"
+   ],
+   "body": "## Why\nRows need to say what state a task is in and what it is waiting on, without opening it.\n\n## Scope\n- A status mark before the label, coloured by state.\n- Trailing badges: what finishing it frees, elapsed time, priority, size.\n\n## Done When\n1. Narrow panes drop badges from the right.\n2. The label elides before any badge is dropped.\n\n- [x] Python fixture\n- [ ] Native fixture\n"
+  },
+  "detail_error": "",
+  "selected": "0101",
+  "query": "",
+  "filters": {
+   "running": true,
+   "ready": true,
+   "blocked": true,
+   "proposed": false,
+   "backlog": false
+  },
+  "clock": 1796308200.0,
+  "searching": false,
+  "write_blocked": false,
+  "edit": null,
+  "notice": null,
+  "visible": true,
+  "focused": false,
+  "seq": 0,
+  "queue": [],
+  "inflight": null
+ }
+}
